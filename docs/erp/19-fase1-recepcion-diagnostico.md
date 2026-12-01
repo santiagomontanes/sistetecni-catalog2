@@ -115,3 +115,13 @@ Cobertura frente a las 50 pruebas del encargo. **Automatizadas:** prefijos por t
 Destino (`disposition`) y fases separadas permiten enrutar a reparación, despiece o venta tal cual; `pendingWork` de la recepción y piezas `untested` alimentan la Revisión; la matriz de transiciones de fase (doc 18 §3) y el reparto de costos al despiezar (doc 18 §5) quedan como siguientes pasos.
 
 Guía para empleados: [guia-recepcion-fase1.md](guia-recepcion-fase1.md).
+
+## 8. Cierre de la FASE 1 (2026-12-01, segunda revisión)
+
+Asociación comercial en la recepción, fotos opcionales en el borrador, costos del lote (manual, equitativo revisable, pendiente), interruptor de precarga, etiqueta física vs reserva temporal, vínculo celular robusto, estación y sesión en la evidencia, y correcciones de errores previos detectados por las pruebas en navegador. Migración adicional `20261202010000_fase1_cierre.sql`.
+
+- Matriz de cumplimiento, diagnóstico del vínculo y del entorno local: [22-fase1-matriz-cumplimiento.md](22-fase1-matriz-cumplimiento.md)
+- Despliegue, respaldo, verificación y recuperación: [20-fase1-despliegue.md](20-fase1-despliegue.md)
+- Pruebas con el hardware del local: [21-fase1-pruebas-en-local.md](21-fase1-pruebas-en-local.md)
+
+Las secciones 4 y 6 de este documento quedan superadas por esos tres documentos (resultados actuales: SQL 53/53, unitarias 533/533, E2E 33/33, migraciones 23/23).

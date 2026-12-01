@@ -30,7 +30,7 @@ const fresh = (p: Part): Part => ({ ...p, _k: nextKey++, action: "keep", conditi
 
 type RegisterPart = (payload: Record<string, unknown>) => Promise<{ unitId: string; unitCode: string } | null>;
 type DraftInfo = { state: "new" | "saving" | "saved" | "error" | "blocked"; version: number | null; savedAt?: string; owner?: string; expiresAt?: string; message?: string; physical?: boolean };
-export default function ReceptionForm({ qr, locations, disabled, template, onBlank, onReceive, registerPart, prefill, onPrefill }: { qr: string; locations: WorkshopLocation[]; disabled: boolean; template?: ReceptionTemplate; onBlank?: () => void; onReceive: (payload: Record<string, unknown>) => Promise<void>; registerPart?: RegisterPart; prefill?: boolean; onPrefill?: (on: boolean) => void }) {
+export default function ReceptionForm({ qr, locations, disabled, template, onBlank, onReceive, registerPart, prefill, onPrefill, station }: { station?: string | null; qr: string; locations: WorkshopLocation[]; disabled: boolean; template?: ReceptionTemplate; onBlank?: () => void; onReceive: (payload: Record<string, unknown>) => Promise<void>; registerPart?: RegisterPart; prefill?: boolean; onPrefill?: (on: boolean) => void }) {
   const t = template?.snapshot ?? {};
   const text = (k: string) => (typeof t[k] === "string" ? (t[k] as string) : "");
   const [f, setF] = useState({
@@ -160,6 +160,7 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
         powersOn: f.powersOn, video: f.video, screenStatus: f.screenStatus, faults: f.faults, needsSkin: f.needsSkin, hasBattery: f.hasBattery, chargerReceived: f.charger, apparentBattery: "",
         ...(cpu ? { cpu } : {}), ...(noRam && !ram.length ? { noRam: true } : {}), ...(noStorage && !disks.length ? { noStorage: true } : {}),
         pendingWork: allWork, components: parts.map(cleanPart), notes: f.notes,
+        ...(station ? { station } : {}),
         commercial: commercial.mode === "none" ? { mode: "none" } : { mode: commercial.mode, productId: commercial.productId, title: commercial.title },
       },
     });
@@ -250,6 +251,7 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
           <dt className="text-slate-500">Ubicación</dt><dd>{f.location ? placeName(f.location) : <span className="text-red-700">Falta elegir</span>}</dd>
           <dt className="text-slate-500">Pendientes</dt><dd>{allWork.length ? allWork.join(", ") : "Ninguno"}</dd>
           <dt className="text-slate-500">Producto</dt><dd>{commercial.mode === "none" ? "Sin producto comercial asociado" : `${commercial.title} (no se publica)`}</dd>
+          <dt className="text-slate-500">Registra</dt><dd>Su usuario, la fecha y hora, y {station ? <>la estación <strong>{station}</strong></> : "esta sesión (sin estación vinculada)"}</dd>
           <dt className="text-slate-500">Etiqueta</dt><dd>{physical ? "Pegada en el equipo (reservada sin vencimiento)" : "Reservada mientras haya borrador"}</dd>
         </dl>
         <p className="text-xs text-slate-600">Nada se mueve hasta confirmar. Al confirmar se asigna el QR, se crean los códigos de las piezas y las retiradas pasan al inventario en una sola operación; se registran su usuario, la fecha y la hora.</p>

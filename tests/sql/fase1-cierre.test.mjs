@@ -69,6 +69,8 @@ test("FASE 1 cierre", async t => {
       await one(A, "select erp_draft_photo_add($1,$2,'image/jpeg',100) r", [qr, path]);
       assert.equal((await one(A, "select erp_draft_photos($1) r", [qr])).length, 1);
       const r = await command(A, "receive", { qrCode: qr, locationId: loc, condition: "good", costCop: "5", snapshot: snap() });
+      const rs = (await db.query("select snapshot from workshop_receipts where unit_id=$1", [r.unitId])).rows[0].snapshot;
+      assert.equal(rs.receivedBy, ana, "queda quién recibió"); assert.ok(rs.sessionId, "y desde qué sesión (del token, no del cliente)");
       const photo = (await db.query("select unit_id,context,receipt_id from erp_unit_photos where path=$1", [path])).rows[0];
       assert.equal(photo.unit_id, r.unitId); assert.equal(photo.context, "reception"); assert.ok(photo.receipt_id);
       // Borrador cancelado con foto: aparece para purgar y se marca.
@@ -123,6 +125,15 @@ test("FASE 1 cierre", async t => {
       assert.deepEqual([u.product_id, u.status], [product.id, "received"]);
       const after = (await db.query("select stock,visible_web from products where id=$1", [product.id])).rows[0];
       assert.deepEqual([after.stock, after.visible_web], [product.stock, product.visible_web]);
+    });
+
+    await t.test("50 QR de computadores por adelantado: únicos, STU y sin inventario ficticio", async () => {
+      const before = Number((await db.query("select count(*) n from product_units")).rows[0].n);
+      const codes = (await command(a, "qr_batch", { count: 50 })).labels.map(l => l.code);
+      assert.equal(new Set(codes).size, 50);
+      assert.ok(codes.every(c => /^STU-\d{6,}$/.test(c)));
+      assert.ok(Number((await db.query("select count(*) n from product_units")).rows[0].n) >= before, "no se borra nada");
+      assert.equal(Number((await db.query("select count(*) n from product_units where unit_code = any($1)", [codes])).rows[0].n), 0, "ninguna unidad creada por generar etiquetas");
     });
 
     await t.test("escanear una etiqueta de pieza la reconoce con su tipo (libre o asignada)", async () => {

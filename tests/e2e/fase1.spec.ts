@@ -137,6 +137,8 @@ test("FASE 1 integral: lote heterogéneo, hoja mixta, celular vinculado, piezas,
     await expect(phone.getByText("RAM actual: 8 GB", { exact: true })).toBeVisible();
     const u1 = (await rest(`product_units?id=eq.${unit1}&select=status,product_id,acquisition_cost_cop,auction_lot_id`))[0];
     expect([u1.status, u1.acquisition_cost_cop, u1.auction_lot_id]).toEqual(["received", null, lot.id]);
+    const receipt1 = (await rest(`workshop_receipts?unit_id=eq.${unit1}&select=snapshot`))[0].snapshot;
+    expect([receipt1.station, typeof receipt1.sessionId, receipt1.commercial.mode]).toEqual(["Estación", "string", "created"]);
     const product = (await rest(`products?id=eq.${u1.product_id}&select=title,visible_web,stock`))[0];
     expect([product.visible_web, product.stock]).toEqual([false, 0]);
     const removedRam = (await rest(`product_units?unit_code=eq.${ramLabel}&select=installed_in_unit_id,location_id,component_condition`))[0];

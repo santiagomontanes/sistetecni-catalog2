@@ -14,6 +14,6 @@ export async function stationAction(payload:{accessToken:unknown;input:unknown})
   const {client}=await requireErpPermission(payload.accessToken,"inventory.read");
   const {data:result,error}=await client.rpc("erp_station_link",{p_action:data.action,p_payload:data});
   if(error) return {ok:false as const,error:"El vínculo no está disponible, expiró o no pertenece a esta sesión. Vuelve a vincular los dispositivos.",code:/link_invalid_or_expired|link_not_paired/.exec(error.message)?.[0]??"link_error"};
-  return {ok:true as const,data:result as {id:string;token?:string;code?:string;pairUntil?:string;expiresAt:string;unitId?:string;paired?:boolean;revision?:number;unitVersion?:number;scan?:string|null;scanSeq?:number;scans?:{seq:number;value:string;id:string|null;at:string}[];role?:"desktop"|"mobile"}};
+  return {ok:true as const,data:result as {id:string;station?:string;token?:string;code?:string;pairUntil?:string;expiresAt:string;unitId?:string;paired?:boolean;revision?:number;unitVersion?:number;scan?:string|null;scanSeq?:number;scans?:{seq:number;value:string;id:string|null;at:string}[];role?:"desktop"|"mobile"}};
  }catch{return {ok:false as const,error:"No se pudo validar la sesión o los datos del vínculo."};}
 }

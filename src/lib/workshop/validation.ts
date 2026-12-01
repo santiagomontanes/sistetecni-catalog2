@@ -41,6 +41,7 @@ export const receiptSchema = z.object({
   cpu: cpuSchema.optional(), screenStatus: z.enum(["ok", "fault", "unchecked"]).optional(), faults: optionalText(2000),
   pendingWork: z.array(z.string().trim().min(2).max(200)).max(20).optional(), needsSkin: yesNo.optional(), hasBattery: yesNo.optional(),
   noRam: z.boolean().optional(), noStorage: z.boolean().optional(),
+  station: optionalText(80),
   // Decisión comercial tomada en la recepción (informativa; el producto real va en productId del comando).
   commercial: z.union([z.object({ mode: z.literal("none") }), z.object({ mode: z.enum(["existing", "created"]), productId: uuid, title: z.string().trim().max(200) })]).optional(),
   screenInches: z.number().positive().max(100).nullable().optional(),

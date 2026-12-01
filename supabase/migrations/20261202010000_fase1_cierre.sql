@@ -514,7 +514,8 @@ begin
           v_codes:=v_codes||to_jsonb((select unit_code from public.product_units where id=v_target));
         end loop;
         -- Configuración inicial completa: cada pieza con el código que recibió, en el mismo orden (instalada o retirada).
-        v_snapshot:=v_snapshot||jsonb_build_object('componentCodes',v_codes,'removedAtReception',v_removed);
+        -- Quién, desde qué sesión y estación: la sesión sale del token (no la envía el cliente); la estación, del vínculo activo.
+        v_snapshot:=v_snapshot||jsonb_build_object('componentCodes',v_codes,'removedAtReception',v_removed,'sessionId',auth.jwt()->>'session_id','receivedBy',v_actor);
         insert into public.workshop_receipts(unit_id,snapshot,created_by) values(v_id,v_snapshot,v_actor) returning id into v_target;
         -- Fotos tomadas durante el borrador de ESTA etiqueta: pasan a la ficha como fotos de recepción (mismo archivo, sin copiar).
         with moved as (
