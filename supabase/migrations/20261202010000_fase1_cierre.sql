@@ -803,6 +803,34 @@ begin
   return v_result;
 end $function$;
 
+-- 5. Lectura del taller: también reconoce etiquetas de pieza (STUM-, STUD-, STUB-…) para abrir su ficha o registrarlas.
+CREATE OR REPLACE FUNCTION public.erp_workshop_read(p_unit_id uuid DEFAULT NULL::uuid, p_search text DEFAULT ''::text, p_offset integer DEFAULT 0)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare v_unit jsonb; v_result jsonb; begin
+  perform public.erp_assert_permission('inventory.read');
+  if p_offset<0 or p_offset>100000 then raise exception 'workshop_offset_invalid'; end if;
+  select to_jsonb(u) into v_unit from public.product_units u where id=p_unit_id;
+  select jsonb_build_object(
+    'enabled',(select enabled from public.erp_workshop_settings where id),
+    'unit',v_unit,
+    'locations',coalesce((select jsonb_agg(to_jsonb(l) order by code) from public.workshop_locations l),'[]'),
+    'definitions',coalesce((select jsonb_agg(to_jsonb(d) order by code) from public.workshop_check_definitions d),'[]'),
+    'units',coalesce((select jsonb_agg(to_jsonb(u)) from (select * from public.product_units where workshop_managed and (coalesce(p_search,'')='' or unit_code ilike '%'||p_search||'%' or serial_number ilike '%'||p_search||'%') order by received_at desc,id limit 50 offset p_offset) u),'[]'),
+    'components',coalesce((select jsonb_agg(to_jsonb(c)) from(select * from public.product_units where asset_kind<>'computer' and (installed_in_unit_id=p_unit_id or installed_in_unit_id is null) order by installed_in_unit_id nulls last,unit_code limit 200) c),'[]'),
+    'receipts',coalesce((select jsonb_agg(to_jsonb(r) order by created_at) from public.workshop_receipts r where unit_id=p_unit_id),'[]'),
+    'events',coalesce((select jsonb_agg(to_jsonb(e)) from(select * from public.workshop_events where unit_id=p_unit_id order by created_at desc limit 100) e),'[]'),
+    'checks',coalesce((select jsonb_agg(to_jsonb(c)) from(select distinct on(code) * from public.workshop_checks where unit_id=p_unit_id order by code,created_at desc,id desc) c),'[]'),
+    'software',coalesce((select jsonb_agg(to_jsonb(s)) from(select * from public.workshop_software where unit_id=p_unit_id order by created_at desc limit 100) s),'[]'),
+    'usb',coalesce((select jsonb_agg(to_jsonb(t) order by code) from public.workshop_usb_tools t),'[]'),
+    'qr',case when upper(btrim(p_search)) ~ '^STU(SB|BT|[DMCBPWRFTO])?-[0-9]{4,}$' then (select to_jsonb(q) from public.workshop_qr_labels q where code=upper(btrim(p_search))) else null end
+  ) into v_result;
+  return v_result;
+end $function$;
+
 do $$ declare f text; begin
   foreach f in array array['erp_reception_draft_save(text,jsonb,bigint)','erp_reception_draft_mark_physical(text)','erp_reception_draft_cancel(text,text,boolean)',
     'erp_reception_draft_transfer(text,text)','erp_draft_photo_add(text,text,text,integer)','erp_draft_photos(text)','erp_draft_photo_remove(uuid)',

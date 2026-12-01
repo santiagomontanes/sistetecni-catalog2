@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireErpPermission } from "@/lib/erpAuth/auth";
+import { getAdminClient } from "@/supabase/admin";
 import { locationQr, validateWorkshopCommand } from "@/lib/workshop/validation";
 import { partKinds, labelKindFromCode, labelKindName } from "@/lib/workshop/partKinds";
 import { MAX_CELLS, planSheets, sheetCellFit, sheetGeometry } from "@/lib/workshop/sheetTemplate";
@@ -10,6 +11,9 @@ import { buildLabelsPdf, buildLabelsPdfGroups, buildSheetLabelsPdf, type SheetLa
 import type { CpuEntry, OpenLot, WorkshopData, WorkshopResult, WorkshopUnit } from "@/lib/workshop/types";
 
 const messages: Record<string, string> = {
+  workshop_draft_physical: "La etiqueta ya está pegada en el equipo (o salió una pieza de él). Solo el administrador puede cancelar, anulando la etiqueta.",
+  workshop_draft_photo_missing: "Esa foto ya no está en el borrador.",
+  workshop_draft_photos_limit: "Máximo 30 fotos por borrador.",
   invalid_report_range: "Revise los filtros: la fecha inicial debe ser anterior a la final y el rango de máximo un año.",
   workshop_location_missing: "No existe esa ubicación. Revise la etiqueta o créela en «Preparar taller».",
   workshop_qr_reserved: "Otra persona está registrando esta etiqueta (borrador abierto). Pídale que la termine o la libere, o espere a que venza.",
@@ -313,7 +317,7 @@ export async function findSerialMatches(input: { accessToken: unknown; serial: s
 }
 
 // Borradores de recepción: el dueño guarda y recupera; mientras está vigente la etiqueta queda reservada para él.
-export interface ReceptionDraft { id: string; qrCode: string; status: string; version: number; ownerName: string; mine: boolean; createdAt: string; updatedAt: string; expiresAt: string; summary: { brand?: string | null; model?: string | null; lot?: string | null }; payload?: Record<string, unknown> }
+export interface ReceptionDraft { id: string; qrCode: string; status: string; version: number; ownerName: string; mine: boolean; physical?: boolean; parts?: number; photos?: number; createdAt: string; updatedAt: string; expiresAt: string; summary: { brand?: string | null; model?: string | null; lot?: string | null }; payload?: Record<string, unknown> }
 const draftQr = z.string().trim().regex(/^STU-\d{6,}$/);
 export async function saveReceptionDraft(input: { accessToken: unknown; qr: string; payload: unknown; version: number | null }): Promise<WorkshopResult<ReceptionDraft>> {
   try {
@@ -341,11 +345,43 @@ export async function listReceptionDrafts(input: { accessToken: unknown }): Prom
     return { ok: true, data: (data ?? []) as ReceptionDraft[] };
   } catch (error) { return failure(error); }
 }
-export async function cancelReceptionDraft(input: { accessToken: unknown; qr: string; reason: string }): Promise<WorkshopResult<ReceptionDraft>> {
+// Cancelar: temporal = dueño o administrador; física = solo administrador y anulando la etiqueta (voidLabel).
+// Después se borran los archivos de fotos de borradores cerrados, para que no queden huérfanos.
+export async function cancelReceptionDraft(input: { accessToken: unknown; qr: string; reason: string; voidLabel?: boolean }): Promise<WorkshopResult<ReceptionDraft>> {
   try {
     const { client } = await requireErpPermission(input.accessToken, "inventory.manage");
+    const v = z.object({ qr: draftQr, reason: z.string().trim().min(3).max(1000), voidLabel: z.boolean().default(false) }).parse(input);
+    const { data, error } = await client.rpc("erp_reception_draft_cancel", { p_qr: v.qr, p_reason: v.reason, p_void_label: v.voidLabel });
+    if (error) throw new Error(error.message);
+    await purgeDraftPhotos(client).catch(() => undefined);
+    return { ok: true, data: data as ReceptionDraft };
+  } catch (error) { return failure(error); }
+}
+type Rpc = { rpc: (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }> };
+async function purgeDraftPhotos(client: Rpc): Promise<number> {
+  const { data, error } = await client.rpc("erp_draft_photos_to_purge");
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as { id: string; path: string }[];
+  if (!rows.length) return 0;
+  const removed = await getAdminClient().storage.from("workshop-private").remove(rows.map(r => r.path));
+  if (removed.error) throw new Error(removed.error.message);
+  const marked = await client.rpc("erp_draft_photos_mark_purged", { p_ids: rows.map(r => r.id) });
+  if (marked.error) throw new Error(marked.error.message);
+  return rows.length;
+}
+export async function markDraftPhysical(input: { accessToken: unknown; qr: string }): Promise<WorkshopResult<ReceptionDraft>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.manage");
+    const { data, error } = await client.rpc("erp_reception_draft_mark_physical", { p_qr: draftQr.parse(input.qr) });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: data as ReceptionDraft };
+  } catch (error) { return failure(error); }
+}
+export async function transferReceptionDraft(input: { accessToken: unknown; qr: string; reason: string }): Promise<WorkshopResult<ReceptionDraft>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "users.manage");
     const v = z.object({ qr: draftQr, reason: z.string().trim().min(3).max(1000) }).parse(input);
-    const { data, error } = await client.rpc("erp_reception_draft_cancel", { p_qr: v.qr, p_reason: v.reason });
+    const { data, error } = await client.rpc("erp_reception_draft_transfer", { p_qr: v.qr, p_reason: v.reason });
     if (error) throw new Error(error.message);
     return { ok: true, data: data as ReceptionDraft };
   } catch (error) { return failure(error); }

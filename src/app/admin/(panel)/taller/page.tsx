@@ -12,6 +12,7 @@ import LabelsPanel from "./LabelsPanel";
 import LocationsPanel from "./LocationsPanel";
 import CpuCatalogPanel from "./CpuCatalogPanel";
 import DraftsPanel from "./DraftsPanel";
+import PartLabelReceive from "./PartLabelReceive";
 import ReceptionDashboard from "./ReceptionDashboard";
 import LocationView, { UNLOCATED } from "./LocationView";
 import LocationLabels from "./LocationLabels";
@@ -46,11 +47,16 @@ const phaseLabels: Record<string, string> = { reception: "Recepción", diagnosis
 export default function WorkshopPage() {
   const [data, setData] = useState<WorkshopData | null>(null);
   const [unitId, setUnitId] = useState<string>(); const [search, setSearch] = useState(""); const [offset, setOffset] = useState(0);
-  const [qr, setQr] = useState(""); const [locCode, setLocCode] = useState<string | null>(null); const [status, setStatus] = useState("Conectando…"); const [error, setError] = useState("");
+  const [qr, setQr] = useState(""); const [locCode, setLocCode] = useState<string | null>(null);
+  const qrOpen = useRef(""); qrOpen.current = qr; const [status, setStatus] = useState("Conectando…"); const [error, setError] = useState("");
   const [busy, setBusy] = useState(false); const [phase, setPhase] = useState<PhaseId>("1");
   const [formEpoch,setFormEpoch]=useState(0);
   // Último computador recibido: sirve de plantilla para el siguiente equipo igual (se recuerda en este navegador).
   const [lastReception, setLastReception] = useState<ReceptionTemplate>(); const [blankForm, setBlankForm] = useState(false);
+  // Precarga del equipo anterior: interruptor visible, recordado en este navegador (encendido por defecto, como antes).
+  const [prefill, setPrefillState] = useState(true);
+  useEffect(() => { try { if (window.localStorage.getItem("sistetecni.taller.precarga") === "no") setPrefillState(false); } catch { /* opcional */ } }, []);
+  const setPrefill = (on: boolean) => { setPrefillState(on); setBlankForm(!on); try { window.localStorage.setItem("sistetecni.taller.precarga", on ? "si" : "no"); } catch { /* opcional */ } };
   useEffect(() => { try { const raw = window.localStorage.getItem("taller:ultima-recepcion"); if (raw) setLastReception(JSON.parse(raw) as ReceptionTemplate); } catch { /* sin almacenamiento: no hay plantilla */ } }, []);
   const [componentQuery, setComponentQuery] = useState(""); const [componentOffset, setComponentOffset] = useState(0);
   const [componentResults, setComponentResults] = useState<WorkshopUnit[] | null>(null);
@@ -69,12 +75,14 @@ export default function WorkshopPage() {
   useEffect(() => { const params = new URLSearchParams(window.location.search); const initial = params.get("unit"); if (initial) setUnitId(initial); const code = params.get("qr"); if (code) { setSearch(code); setQr(code); } }, []);
   useEffect(() => { dirty.current = false; void load(true); const timer = setInterval(() => void load(), 5000); const reconnect = () => void load(); window.addEventListener("online", reconnect); return () => { clearInterval(timer); window.removeEventListener("online", reconnect); }; }, [load]);
   const selectUnit = useCallback((id: string) => { if(dirty.current&&!window.confirm("Hay campos sin guardar. ¿Descartarlos y abrir la unidad seleccionada?"))return; dirty.current = false; setQr(""); setUnitId(id); setPhase(p => (p === "1" ? "2" : p)); window.history.replaceState(null, "", `/admin/taller?unit=${encodeURIComponent(id)}`); }, []);
-  const scan = useCallback((raw: string) => { const place = parseLocationQr(raw); if (place) { setLocCode(place); return; } const code = parseQr(raw); if (!code) { setError("Código QR no válido. Use el código STU impreso."); return; } setQr(code); setSearch(code); setBlankForm(false); dirty.current = false; }, []);
+  const scan = useCallback((raw: string) => { const place = parseLocationQr(raw); if (place) { setLocCode(place); dirty.current = false; return; } const code = parseQr(raw); if (!code) { setError("Código QR no válido. Use el código STU impreso."); return; } setQr(code); setSearch(code); setBlankForm(false); dirty.current = false; }, []);
   const [prepOpen, setPrepOpen] = useState(false); const [labelPreset, setLabelPreset] = useState<{ size: "ram"; n: number; kind: "ram" }>();
   const relay = useRef<((value: string) => void) | null>(null);
   const scanAndRelay = useCallback((raw: string) => { scan(raw); relay.current?.(raw); }, [scan]);
-  useEffect(() => { if (qr && data?.qr?.state === "free") setPhase("1"); }, [data, qr]);
-  useEffect(() => { if (data?.qr?.state === "assigned" && data.qr.unit_id && qr) selectUnit(data.qr.unit_id); }, [data, qr, selectUnit]);
+  // Solo cuenta la respuesta del QR escaneado: mientras llega, «data» aún trae el QR anterior (p. ej. el recién recibido, ya asignado).
+  const qrInfo = data?.qr && data.qr.code === qr ? data.qr : null;
+  useEffect(() => { if (qr && qrInfo?.state === "free") setPhase("1"); }, [qrInfo, qr]);
+  useEffect(() => { if (qrInfo?.state === "assigned" && qrInfo.unit_id && qr) selectUnit(qrInfo.unit_id); }, [qrInfo, qr, selectUnit]);
   async function command(action: string, payload: Record<string, unknown>) {
     if (busy) return undefined;
     setBusy(true); setError(""); setStatus("Guardando…");
@@ -169,11 +177,12 @@ export default function WorkshopPage() {
     {data && !data.enabled && <div className="rounded border border-amber-300 bg-amber-50 p-4"><p>El módulo está desactivado. Los datos existentes siguen disponibles.</p><button disabled={busy} className={button} onClick={() => { if (window.confirm("Activar el taller en este entorno después de verificar migraciones y pruebas?")) void command("configure", { enabled: true }); }}>Activar taller (solo administrador)</button></div>}
     <div className="flex flex-wrap gap-3"><form className="flex gap-2" onSubmit={e => { e.preventDefault(); scanAndRelay(String(new FormData(e.currentTarget).get("code"))); }}><input name="code" aria-label="Código QR" placeholder="STU-…, UBI:… o URL" className={field} /><button className={primary}>Abrir QR</button></form><CameraScanner onScan={scanAndRelay} /><select aria-label="Ver una ubicación" className={field} value="" onChange={e => { if (e.target.value) setLocCode(e.target.value); }}><option value="">Ver una ubicación…</option><option value={UNLOCATED}>Pendientes de ubicación</option>{locationChoices(locations).map(l => <option key={l.id} value={locations.find(x => x.id === l.id)?.code}>{l.path}</option>)}</select><Link className={button} href="/admin/inventario">Inventario existente</Link></div>
     {locCode && <LocationView code={locCode} unit={unit ?? null} unitLocation={unit ? locationName(unit.location_id) : ""} onMove={async (locationId, reason) => !!(await command("move", versioned({ locationId, reason })))} onOpen={id => { setLocCode(null); selectUnit(id); }} onClose={() => setLocCode(null)} onCode={setLocCode} />}
-    <div onChange={e => e.stopPropagation()}><StationLink unitId={unitId ?? null} onSelect={selectUnit} onRefresh={() => void load()} onScan={scan} sender={relay} /></div>
-    {qr && data?.qr?.state === "void" && <p className="rounded bg-red-50 p-3">Etiqueta anulada. No puede reutilizarse.</p>}
+    <div onChange={e => e.stopPropagation()}><StationLink unitId={unitId ?? null} onSelect={id => { if (!qrOpen.current) selectUnit(id); }} onRefresh={() => void load()} onScan={scan} sender={relay} /></div>
+    {qr && qrInfo?.state === "void" && <p className="rounded bg-red-50 p-3">Etiqueta anulada. No puede reutilizarse.</p>}
     {qr && data && !data.qr && <p className="rounded bg-amber-50 p-3">No existe esta etiqueta. Compruebe el código impreso.</p>}
     <div role="tablist" aria-label="Fases del taller" className="grid grid-cols-2 gap-2 lg:grid-cols-5">{PHASES.map(ph => <button key={ph.id} role="tab" type="button" aria-selected={phase === ph.id} onClick={() => setPhase(ph.id)} className={`flex items-center gap-3 rounded-xl border p-3 text-left transition ${phase === ph.id ? "border-primary bg-primary text-white shadow" : "border-border bg-white hover:bg-surface"}`}><span aria-hidden className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${phase === ph.id ? "bg-white text-primary" : "bg-surface text-slate-700"}`}>{ph.id}</span><span><span className="block font-semibold">{ph.label.replace(/^Fase \d · /, "")}<span className="sr-only">{" "}{ph.label.slice(0, 6)}</span></span><span className={`block text-xs ${phase === ph.id ? "text-white/80" : "text-slate-500"}`}>{ph.hint}</span></span></button>)}</div>
-    {qr && data?.qr?.state === "free" && <ReceptionForm key={`${qr}:${blankForm}`} qr={qr} locations={locations} disabled={busy || !data.enabled} template={blankForm || !qr.startsWith("STU-") ? undefined : lastReception} onBlank={() => setBlankForm(true)} registerPart={async payload => { const r = await command("component_receive", payload); return typeof r?.unitId === "string" ? { unitId: r.unitId, unitCode: String(r.unitCode ?? "") } : null; }} onReceive={async payload => {
+    {qr && qrInfo?.state === "free" && qrInfo.kind && qrInfo.kind !== "computer" && <PartLabelReceive code={qr} kind={qrInfo.kind as PartKind} locations={locations} disabled={busy || !data?.enabled} onReceive={async payload => { const r = await command("component_receive", payload); if (typeof r?.unitId === "string") selectUnit(r.unitId); }} />}
+    {qr && qrInfo?.state === "free" && (!qrInfo.kind || qrInfo.kind === "computer") && data && <ReceptionForm key={`${qr}:${blankForm}:${prefill}`} qr={qr} locations={locations} disabled={busy || !data.enabled} prefill={prefill} onPrefill={lastReception ? setPrefill : undefined} template={!prefill || blankForm || !qr.startsWith("STU-") ? undefined : lastReception} onBlank={() => setBlankForm(true)} registerPart={async payload => { const r = await command("component_receive", payload); return typeof r?.unitId === "string" ? { unitId: r.unitId, unitCode: String(r.unitCode ?? "") } : null; }} onReceive={async payload => {
       const result = await command("receive", payload);
       if (typeof result?.unitId === "string") {
         const snapshot = (payload.snapshot ?? {}) as Record<string, unknown>;
@@ -248,7 +257,7 @@ export default function WorkshopPage() {
     {!unit && (phase === "2" || phase === "3") && <form className={`flex flex-wrap items-center gap-2 ${card}`} onChange={e => e.stopPropagation()} onSubmit={e => { e.preventDefault(); scan(String(new FormData(e.currentTarget).get("stu"))); }}><label className="text-sm">¿De qué unidad? Escribe su STU<input name="stu" aria-label="STU de la unidad" placeholder="STU-000126" className={`${field} mt-1`} /></label><button className={button}>Abrir unidad</button></form>}
     <div hidden={phase !== "1"} className="space-y-5">
     {!qr && !unit && <ReceptionDashboard locations={locations} onLocation={setLocCode} onPrepare={() => setPrepOpen(true)} />}
-    {!qr && <DraftsPanel />}
+    {!qr && <DraftsPanel onOpen={scan} />}
     <details className={card} open={prepOpen || (!!data && data.locations.length === 0)} onToggle={e => setPrepOpen(e.currentTarget.open)}><summary className="cursor-pointer font-medium">Preparar taller: etiquetas QR y ubicaciones</summary><div className="mt-4 space-y-5">
       <LabelsPanel enabled={!!data?.enabled} hasLocations={locations.length > 0} presetSize={labelPreset} />
       <LocationsPanel locations={locations} disabled={busy || !data?.enabled} command={command} />

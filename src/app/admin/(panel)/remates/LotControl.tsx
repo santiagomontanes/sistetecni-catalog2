@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { callAdminAction } from "@/lib/callAdminAction";
 import { updateAuctionLot, type AuctionLot } from "@/app/admin/remates/actions";
+import LotCosts from "./LotCosts";
 
 const cop = (v: string | number | bigint) => "$ " + BigInt(v).toLocaleString("es-CO");
 const ZERO = BigInt(0);
@@ -39,6 +40,7 @@ export default function LotControl({ lot, onSaved }: { lot: AuctionLot; onSaved:
       <p className="rounded-lg bg-slate-50 p-2">Asignado a unidades<br /><strong>{cop(s.assignedCop)}</strong>{s.pendingCost > 0 && <span className="block text-xs text-amber-800">{s.pendingCost} con costo pendiente</span>}{s.zeroCost > 0 && <span className="block text-xs text-muted">{s.zeroCost} en $ 0</span>}</p>
       <p className={`rounded-lg p-2 ${diff === ZERO ? "bg-emerald-50" : diff < ZERO ? "bg-red-50" : "bg-amber-50"}`}>{diff < ZERO ? "Asignado de más" : "Falta asignar"}<br /><strong>{cop(diff < ZERO ? -diff : diff)}</strong>{evenShare !== null && <span className="block text-xs text-muted">Referencia: {cop(evenShare)} por cada pendiente si fuera por partes iguales</span>}</p>
     </div>}
+    <details><summary className="cursor-pointer font-medium text-primary">Costos de los equipos ({s ? `${s.computersDefined} definidos, ${s.computersPending} pendientes` : "…"})</summary><div className="mt-2"><LotCosts lot={lot} onSaved={onSaved} /></div></details>
     <details><summary className="cursor-pointer font-medium text-primary">Ajustar lote {lot.status === "closed" ? "(cerrado)" : ""}</summary>
       <form className="mt-2 grid gap-2 sm:grid-cols-5" onSubmit={e => { e.preventDefault(); void save(e.currentTarget); }}>
         <fieldset disabled={busy} className="contents">
@@ -51,7 +53,7 @@ export default function LotControl({ lot, onSaved }: { lot: AuctionLot; onSaved:
         </fieldset>
       </form>
       {error && <p role="alert" className="mt-1 text-red-700">{error}</p>}
-      <p className="mt-1 text-xs text-muted">El costo de cada equipo se escribe al recibirlo o lo corrige el administrador en la ficha. Este resumen no reparte costos automáticamente.</p>
+      <p className="mt-1 text-xs text-muted">Los costos se asignan en «Costos de los equipos»: nada se reparte automáticamente.</p>
     </details>
   </div>;
 }

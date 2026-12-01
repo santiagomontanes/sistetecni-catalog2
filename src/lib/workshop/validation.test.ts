@@ -70,4 +70,6 @@ test("recepción ampliada: pieza soldada no se retira; etiqueta y ubicación pro
   assert.ok(validateWorkshopCommand("receive", { ...base, snapshot: snap([], { cpu: { status: "partial", manufacturer: "Intel", family: "Core i5" }, hasBattery: "no", pendingWork: ["Instalar batería"], noRam: true }) }));
   assert.throws(() => validateWorkshopCommand("receive", { ...base, snapshot: snap([], { cpu: { status: "identified" } }) }), "identificado exige la fila del catálogo");
   assert.throws(() => validateWorkshopCommand("receive", { ...base, snapshot: snap([], { pendingWork: Array(21).fill("Algo") }) }));
+  assert.ok(validateWorkshopCommand("receive", { ...base, snapshot: snap([], { commercial: { mode: "none" } }) }), "la decisión comercial viaja en la instantánea");
+  assert.ok(validateWorkshopCommand("receive", { ...base, productId: "00000000-0000-4000-8000-000000000002", snapshot: snap([], { commercial: { mode: "created", productId: "00000000-0000-4000-8000-000000000002", title: "Dell 5490" } }) }));
 });

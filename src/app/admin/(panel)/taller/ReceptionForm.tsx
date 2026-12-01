@@ -3,7 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { CpuEntry, OpenLot, WorkshopLocation } from "@/lib/workshop/types";
 import { callAdminAction } from "@/lib/callAdminAction";
-import { cancelReceptionDraft, findSerialMatches, getReceptionDraft, listCpuCatalog, listOpenLots, saveReceptionDraft } from "@/app/admin/taller/actions";
+import { cancelReceptionDraft, findSerialMatches, getReceptionDraft, listCpuCatalog, listOpenLots, markDraftPhysical, saveReceptionDraft, transferReceptionDraft } from "@/app/admin/taller/actions";
+import ReceptionCommercial, { type Commercial } from "./ReceptionCommercial";
+import ReceptionPhotos from "./ReceptionPhotos";
 import { locationChoices } from "@/lib/workshop/locations";
 import Pick from "@/components/workshop/Pick";
 import { capacityLabel, pendingWorkPresets, screenInchOptions, screenTypeOptions } from "@/lib/workshop/presets";
@@ -14,20 +16,21 @@ import { PartRow, cleanPart, type Part } from "./ReceptionParts";
 const inputClass = "mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
 const sectionClass = "scroll-mt-24 space-y-3 rounded-xl border border-border bg-surface/40 p-4";
 let nextKey = 1;
-const STEPS = [["identificacion", "Identificación"], ["procesador", "Procesador"], ["diagnostico", "Diagnóstico básico"], ["ram", "RAM"], ["almacenamiento", "Almacenamiento"], ["bateria", "Batería"], ["otras", "Otras piezas"], ["ubicacion", "Ubicación"], ["resumen", "Resumen"]] as const;
+const STEPS = [["identificacion", "Identificación"], ["procesador", "Procesador"], ["diagnostico", "Diagnóstico básico"], ["ram", "RAM"], ["almacenamiento", "Almacenamiento"], ["bateria", "Batería"], ["otras", "Otras piezas"], ["ubicacion", "Ubicación"], ["comercial", "Producto comercial"], ["resumen", "Resumen"]] as const;
 function Step({ n, id, title, hint }: { n: number; id: string; title: string; hint?: string }) {
   return <div className="flex items-start gap-3" id={`paso-${id}`}><span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-white">{n}</span><div><h3 className="font-semibold">{title}</h3>{hint && <p className="text-sm text-slate-600">{hint}</p>}</div></div>;
 }
 const three = (name: string, label: string, value: string, set: (v: string) => void, yes = "Sí", no = "No") =>
   <label className="text-sm font-medium">{label}<select name={name} value={value} onChange={e => set(e.target.value)} className={inputClass}><option value="unchecked">Pendiente de comprobar</option><option value="yes">{yes}</option><option value="no">{no}</option></select></label>;
 
-// Datos del equipo recibido justo antes. Se copian los comunes del lote; lo propio de cada equipo (serial, estado, pruebas, observaciones) queda en blanco.
+// Sugerencia del equipo recibido justo antes (se puede apagar). Nunca se copian: QR, serial, fotos, códigos o seriales de piezas,
+// decisiones de retiro, estado de las piezas, historial ni movimientos. Todo lo precargado se puede cambiar antes de confirmar.
 export interface ReceptionTemplate { from: string; costCop?: string; lotId?: string; locationId?: string; snapshot: Record<string, unknown> }
-const fresh = (p: Part): Part => ({ ...p, _k: nextKey++, action: "keep", condition: "untested", serial: undefined, qrCode: undefined, locationId: undefined });
+const fresh = (p: Part): Part => ({ ...p, _k: nextKey++, action: "keep", condition: "untested", serial: undefined, qrCode: undefined, locationId: undefined, componentId: undefined, registeredCode: undefined });
 
 type RegisterPart = (payload: Record<string, unknown>) => Promise<{ unitId: string; unitCode: string } | null>;
-type DraftInfo = { state: "new" | "saving" | "saved" | "error" | "blocked"; version: number | null; savedAt?: string; owner?: string; expiresAt?: string; message?: string };
-export default function ReceptionForm({ qr, locations, disabled, template, onBlank, onReceive, registerPart }: { qr: string; locations: WorkshopLocation[]; disabled: boolean; template?: ReceptionTemplate; onBlank?: () => void; onReceive: (payload: Record<string, unknown>) => Promise<void>; registerPart?: RegisterPart }) {
+type DraftInfo = { state: "new" | "saving" | "saved" | "error" | "blocked"; version: number | null; savedAt?: string; owner?: string; expiresAt?: string; message?: string; physical?: boolean };
+export default function ReceptionForm({ qr, locations, disabled, template, onBlank, onReceive, registerPart, prefill, onPrefill }: { qr: string; locations: WorkshopLocation[]; disabled: boolean; template?: ReceptionTemplate; onBlank?: () => void; onReceive: (payload: Record<string, unknown>) => Promise<void>; registerPart?: RegisterPart; prefill?: boolean; onPrefill?: (on: boolean) => void }) {
   const t = template?.snapshot ?? {};
   const text = (k: string) => (typeof t[k] === "string" ? (t[k] as string) : "");
   const [f, setF] = useState({
@@ -44,24 +47,26 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
   const [costPending, setCostPending] = useState(false); const [costError, setCostError] = useState("");
   const [lots, setLots] = useState<OpenLot[]>([]); const [catalog, setCatalog] = useState<CpuEntry[]>([]);
   const [dupes, setDupes] = useState<{ id: string; unit_code: string }[]>([]);
+  const [commercial, setCommercial] = useState<Commercial>({ mode: "none" });
+  const [physical, setPhysical] = useState(false);
   const places = useMemo(() => locationChoices(locations), [locations]);
   // Borrador: se guarda solo al cambiar algo (abrir una etiqueta no la reserva). Mientras está vigente nadie más puede registrarla.
   const [draft, setDraft] = useState<DraftInfo>({ state: "new", version: null });
   const [loaded, setLoaded] = useState(false);
   const lastSaved = useRef(""); const versionRef = useRef<number | null>(null);
-  const state = { f, inches, cpu, parts, noRam, noStorage, work, otherWork, costPending };
+  const state = { f, inches, cpu, parts, noRam, noStorage, work, otherWork, costPending, commercial };
   const stateJson = JSON.stringify(state);
   useEffect(() => {
     let live = true;
     void callAdminAction(getReceptionDraft, { qr }).then(r => {
       if (!live) return;
       const d = r.ok ? r.data : null;
-      if (d && !d.mine) setDraft({ state: "blocked", version: null, owner: d.ownerName, expiresAt: d.expiresAt });
+      if (d && !d.mine) setDraft({ state: "blocked", version: null, owner: d.ownerName, expiresAt: d.expiresAt, physical: !!d.physical });
       else if (d?.payload) {
         const p = d.payload as Partial<typeof state>;
         if (p.f) setF(x => ({ ...x, ...p.f })); if (p.inches !== undefined) setInches(p.inches); if (p.cpu) setCpu(p.cpu);
         if (Array.isArray(p.parts)) setParts(p.parts.map(x => ({ ...x, _k: nextKey++ })));
-        setNoRam(!!p.noRam); setNoStorage(!!p.noStorage); setWork(p.work ?? []); setOtherWork(p.otherWork ?? ""); setCostPending(!!p.costPending);
+        setNoRam(!!p.noRam); setNoStorage(!!p.noStorage); setWork(p.work ?? []); setOtherWork(p.otherWork ?? ""); setCostPending(!!p.costPending); if (p.commercial) setCommercial(p.commercial); setPhysical(!!d.physical);
         versionRef.current = d.version; setDraft({ state: "saved", version: d.version, savedAt: d.updatedAt, message: "Se recuperó su borrador." });
       }
     }).catch(() => undefined).finally(() => { if (live) setLoaded(true); });
@@ -86,11 +91,26 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
     return () => window.clearTimeout(timer);
   }); // se reevalúa en cada render: guarda 1,2 s después del último cambio y reintenta si falló
   async function discard() {
-    const reason = window.prompt("¿Por qué descarta esta recepción? (libera la etiqueta)", "Etiqueta escaneada por error");
+    const isPhysical = physical || !!draft.physical;
+    // Etiqueta física: no vuelve a quedar libre; el administrador la anula (y debe retirarse del equipo). Lo ya registrado no se revierte.
+    if (isPhysical && !window.confirm("Esta etiqueta ya está pegada en el equipo o ya salió una pieza de él. Solo el administrador puede cancelar y la etiqueta quedará ANULADA (retírela del equipo). Las piezas ya registradas siguen en inventario. ¿Continuar?")) return;
+    const reason = window.prompt(isPhysical ? "Motivo de la cancelación (la etiqueta se anula)" : "¿Por qué descarta esta recepción? (libera la etiqueta)", isPhysical ? "" : "Etiqueta escaneada por error");
     if (!reason || reason.trim().length < 3) return;
-    const r = await callAdminAction(cancelReceptionDraft, { qr, reason });
+    const r = await callAdminAction(cancelReceptionDraft, { qr, reason, voidLabel: isPhysical });
     if (!r.ok) { setDraft(d => ({ ...d, message: r.message })); return; }
     window.location.assign("/admin/taller");
+  }
+  async function ensureDraft(): Promise<boolean> { return versionRef.current !== null || saveDraft(stateJson); }
+  async function markPhysical() {
+    if (!(await ensureDraft())) return;
+    const r = await callAdminAction(markDraftPhysical, { qr });
+    if (r.ok) { setPhysical(true); setDraft(d => ({ ...d, message: "Etiqueta marcada como pegada: ya no se libera sola." })); } else setDraft(d => ({ ...d, message: r.message }));
+  }
+  async function takeOver() {
+    const reason = window.prompt("Motivo para continuar este borrador (solo administrador)", "");
+    if (!reason || reason.trim().length < 3) return;
+    const r = await callAdminAction(transferReceptionDraft, { qr, reason });
+    if (r.ok) window.location.reload(); else setDraft(d => ({ ...d, message: r.message }));
   }
   async function registerNow(p: Part) {
     if (!registerPart) return;
@@ -98,7 +118,7 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
     if (versionRef.current === null && !(await saveDraft(stateJson))) return;
     const attrs = cleanPart(p); delete attrs.action; delete attrs.condition; delete attrs.qrCode; delete attrs.locationId; delete attrs.componentId;
     const r = await registerPart({ kind: p.kind, locationId: p.locationId, componentCondition: p.condition ?? "untested", ...(p.qrCode ? { qrCode: p.qrCode } : {}), snapshot: { ...attrs, kind: p.kind, fromReceptionQr: qr } });
-    if (r) update(p._k, { componentId: r.unitId, registeredCode: r.unitCode });
+    if (r) { update(p._k, { componentId: r.unitId, registeredCode: r.unitCode }); setPhysical(true); }
   }
   // Lotes y catálogo se cargan al abrir; si fallan, se puede recibir igual (sin lote, procesador pendiente).
   useEffect(() => {
@@ -134,19 +154,22 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
     if (!f.existing && !costPending && !/^\d{1,15}$/.test(f.cost)) { setCostError("Escriba el costo de adquisición en pesos enteros o marque «Costo pendiente» (0 solo si fue donación)."); document.getElementById("paso-identificacion")?.scrollIntoView(); return; }
     setCostError("");
     void onReceive({
-      qrCode: qr, locationId: f.location, condition: f.condition, ...(f.lot ? { lotId: f.lot } : {}), ...(costPending ? { costPending: true } : f.cost ? { costCop: f.cost } : {}), ...(f.existing ? { existingUnitId: f.existing } : {}),
+      qrCode: qr, locationId: f.location, condition: f.condition, ...(f.lot ? { lotId: f.lot } : {}), ...(commercial.mode !== "none" ? { productId: commercial.productId } : {}), ...(costPending ? { costPending: true } : f.cost ? { costCop: f.cost } : {}), ...(f.existing ? { existingUnitId: f.existing } : {}),
       snapshot: {
         brand: f.brand, model: f.model, serial: f.serial, source: f.source, physical: f.physical, screenInches: inches, screenType: f.screenType, screenNotes: f.screenNotes,
         powersOn: f.powersOn, video: f.video, screenStatus: f.screenStatus, faults: f.faults, needsSkin: f.needsSkin, hasBattery: f.hasBattery, chargerReceived: f.charger, apparentBattery: "",
         ...(cpu ? { cpu } : {}), ...(noRam && !ram.length ? { noRam: true } : {}), ...(noStorage && !disks.length ? { noStorage: true } : {}),
         pendingWork: allWork, components: parts.map(cleanPart), notes: f.notes,
+        commercial: commercial.mode === "none" ? { mode: "none" } : { mode: commercial.mode, productId: commercial.productId, title: commercial.title },
       },
     });
   }
 
   return <form onSubmit={e => { e.preventDefault(); submit(); }} className="space-y-4 rounded-xl border border-border bg-white p-5 shadow-sm">
-    <div><h2 className="text-lg font-semibold">Recepción · {qr}</h2><p className="text-sm text-slate-600">Registre lo observado. Deje «pendiente» lo que no sepa: nada de esto impide recibir un equipo dañado o incompleto. Las fotos son opcionales y se agregan desde la ficha.</p></div>
-    {draft.state === "blocked" && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{draft.owner ? <>Esta etiqueta la está registrando <strong>{draft.owner}</strong> (borrador abierto{draft.expiresAt ? `, vence ${new Date(draft.expiresAt).toLocaleString("es-CO")}` : ""}). No se puede registrar dos veces.</> : draft.message} <button type="button" className="ml-2 underline" onClick={() => void discard()}>Liberarla (solo administrador)</button></p>}
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">Recepción · {qr}</h2><p className="text-sm text-slate-600">Registre lo observado. Deje «pendiente» lo que no sepa: nada de esto impide recibir un equipo dañado o incompleto.</p></div>
+      <div className="flex flex-wrap items-center gap-3">{onPrefill && <label className="flex items-center gap-2 text-sm"><input type="checkbox" role="switch" aria-checked={!!prefill} checked={!!prefill} onChange={e => onPrefill(e.target.checked)} />Precargar datos del equipo anterior</label>}
+        <ReceptionPhotos qr={qr} ensureDraft={ensureDraft} disabled={disabled || draft.state === "blocked" || !loaded} /></div></div>
+    {draft.state === "blocked" && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{draft.owner ? <>Esta etiqueta la está registrando <strong>{draft.owner}</strong> (borrador abierto{draft.expiresAt ? `, vence ${new Date(draft.expiresAt).toLocaleString("es-CO")}` : ""}). No se puede registrar dos veces.</> : draft.message} {draft.physical && " La etiqueta ya está pegada: no vence."} <button type="button" className="ml-2 underline" onClick={() => void takeOver()}>Continuarla yo (administrador)</button>{draft.physical && <button type="button" className="ml-2 underline" onClick={() => void discard()}>Cancelar y anular la etiqueta (administrador)</button>}{!draft.physical && <button type="button" className="ml-2 underline" onClick={() => void discard()}>Liberarla (administrador)</button>}</p>}
     <nav aria-label="Pasos de la recepción" className="sticky top-0 z-10 -mx-2 flex gap-1 overflow-x-auto bg-white/95 px-2 py-2 text-xs backdrop-blur">{STEPS.map(([id, label], i) => <a key={id} href={`#paso-${id}`} className="shrink-0 rounded-full border border-border px-2.5 py-1 hover:bg-primary/10">{i + 1}. {label}</a>)}</nav>
     {template && <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm"><span>Datos copiados de <strong>{template.from}</strong>: lote, marca, modelo, procesador, procedencia, costo, pantalla, ubicación y piezas. Revíselos; el serial, el estado de cada pieza, las pruebas y las observaciones quedan en blanco. Cada pieza recibirá su propio código nuevo.</span>{onBlank && <button type="button" className="rounded-lg border border-primary/40 px-3 py-1.5 font-medium text-primary hover:bg-primary/10" onClick={onBlank}>Empezar en blanco</button>}</div>}
     <fieldset disabled={disabled || draft.state === "blocked" || !loaded} className="space-y-4">
@@ -159,6 +182,7 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
         {dupes.length > 0 && <p role="alert" className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900 sm:col-span-2">Ese serial ya existe en {dupes.map((d, i) => <span key={d.id}>{i ? ", " : ""}<Link className="font-semibold underline" href={`/admin/taller?unit=${d.id}`} target="_blank">{d.unit_code}</Link></span>)}. Revise si es el mismo equipo antes de seguir.</p>}
         <div className="text-sm font-medium"><label>Costo de adquisición COP<input className={inputClass} name="cost" inputMode="numeric" disabled={costPending} value={costPending ? "" : f.cost} onChange={e => set("cost")(e.target.value)} placeholder={costPending ? "Pendiente" : "0 solo si fue donación"} /></label>
           <label className="mt-1 flex items-center gap-2 font-normal"><input type="checkbox" checked={costPending} onChange={e => setCostPending(e.target.checked)} />Costo pendiente (aún no se conoce)</label></div>
+        <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2"><input type="checkbox" checked={physical} disabled={physical} onChange={() => void markPhysical()} />Ya pegué esta etiqueta en el equipo{physical && <span className="font-normal text-slate-600"> · no se libera sola; solo el administrador puede anularla</span>}</label>
         <label className="text-sm font-medium">STU de unidad ya recibida en Compras (opcional)<input className={inputClass} name="existing" value={f.existing} onChange={e => set("existing")(e.target.value)} /></label>
         <label className="text-sm font-medium">Estado físico<select name="physical" className={inputClass} value={f.physical} onChange={e => set("physical")(e.target.value)}><option value="unknown">Pendiente de revisar</option><option value="perfect">Perfecto</option><option value="good">Bueno</option><option value="fair">Regular</option><option value="bad">Malo</option></select></label>
         <label className="text-sm font-medium">Clasificación general<select name="condition" className={inputClass} value={f.condition} onChange={e => set("condition")(e.target.value)}><option value="good">Bueno</option><option value="fair">Regular</option><option value="bad">Malo (luego se decide su destino)</option></select></label>
@@ -209,7 +233,11 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
         <label className="text-sm font-medium">Ubicación física<select name="location" required value={f.location} onChange={e => set("location")(e.target.value)} className={inputClass}><option value="">Seleccione</option>{places.map(l => <option key={l.id} value={l.id}>{l.path}</option>)}</select></label>
         <label className="text-sm font-medium sm:col-span-2">Observaciones<textarea name="notes" maxLength={4000} rows={2} value={f.notes} onChange={e => set("notes")(e.target.value)} className={inputClass} /></label></div></section>
 
-      <section className={`${sectionClass} bg-white`} aria-labelledby="paso-resumen-titulo"><div id="paso-resumen" className="scroll-mt-24"><h3 id="paso-resumen-titulo" className="font-semibold">9. Resumen antes de confirmar</h3></div>
+      <section className={sectionClass}><Step n={9} id="comercial" title="Producto comercial (opcional)" hint="Asociar o crear el producto no publica nada ni deja el equipo disponible para venta. También se puede hacer después en la Fase 3." />
+        <ReceptionCommercial value={commercial} onChange={setCommercial} disabled={disabled || draft.state === "blocked"} physical={{ brand: f.brand, model: f.model, cpu: cpu && cpu.status !== "pending" ? cpuLabel(cpu, catalog).replace(" (parcial)", "") : "", ramGb: ram.length ? sum(ram.filter(p => p.action !== "remove")) : noRam ? 0 : null, storage: disks.filter(p => p.action !== "remove").map(p => p.capacityGb ? `${p.technology ?? ""} ${capacityLabel(p.capacityGb)}`.trim() : "").filter(Boolean).join(" + "), screen: inches ? `${inches}"` : "" }} />
+      </section>
+
+      <section className={`${sectionClass} bg-white`} aria-labelledby="paso-resumen-titulo"><div id="paso-resumen" className="scroll-mt-24"><h3 id="paso-resumen-titulo" className="font-semibold">10. Resumen antes de confirmar</h3></div>
         <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
           <dt className="text-slate-500">Equipo</dt><dd>{qr} · {[f.brand, f.model].filter(Boolean).join(" ") || "Marca y modelo pendientes"}{f.serial && ` · serial ${f.serial}`}</dd>
           <dt className="text-slate-500">Compra</dt><dd>{lotName ?? "Compra individual"} · costo {costPending ? "pendiente" : f.cost ? `$ ${Number(f.cost).toLocaleString("es-CO")}` : "sin escribir"}</dd>
@@ -221,6 +249,8 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
           <dt className="text-slate-500">Queda con</dt><dd>RAM {ram.length ? gb(sum(ram.filter(p => p.action !== "remove")), "ram") : noRam ? "0 GB" : "sin registrar"} · disco {disks.filter(p => p.action !== "remove").length ? gb(sum(disks.filter(p => p.action !== "remove")), "storage") : disks.length || noStorage ? "ninguno" : "sin registrar"} · batería {f.hasBattery === "yes" ? (parts.some(p => p.kind === "battery" && p.action !== "remove") ? "instalada" : "retirada") : f.hasBattery === "no" ? "no tiene" : "pendiente"}</dd>
           <dt className="text-slate-500">Ubicación</dt><dd>{f.location ? placeName(f.location) : <span className="text-red-700">Falta elegir</span>}</dd>
           <dt className="text-slate-500">Pendientes</dt><dd>{allWork.length ? allWork.join(", ") : "Ninguno"}</dd>
+          <dt className="text-slate-500">Producto</dt><dd>{commercial.mode === "none" ? "Sin producto comercial asociado" : `${commercial.title} (no se publica)`}</dd>
+          <dt className="text-slate-500">Etiqueta</dt><dd>{physical ? "Pegada en el equipo (reservada sin vencimiento)" : "Reservada mientras haya borrador"}</dd>
         </dl>
         <p className="text-xs text-slate-600">Nada se mueve hasta confirmar. Al confirmar se asigna el QR, se crean los códigos de las piezas y las retiradas pasan al inventario en una sola operación; se registran su usuario, la fecha y la hora.</p>
       </section>

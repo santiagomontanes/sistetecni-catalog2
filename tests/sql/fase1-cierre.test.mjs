@@ -115,6 +115,26 @@ test("FASE 1 cierre", async t => {
       assert.equal(Number((await db.query("select count(*) n from cost_entries where product_unit_id = any($1::uuid[])", [ids])).rows[0].n), 0, "no crea asientos contables duplicados");
     });
 
+    await t.test("producto asociado en la recepción: no publica, no suma existencias, la unidad queda recibida", async () => {
+      const product = (await db.query("insert into products(title,price,stock,visible_web) values($1,700000,0,false) returning id,stock,visible_web", [`Producto cierre ${randomUUID()}`])).rows[0];
+      const [qr] = (await command(a, "qr_batch", { count: 1 })).labels.map(l => l.code);
+      const r = await command(A, "receive", { qrCode: qr, locationId: loc, condition: "good", costCop: "10", productId: product.id, snapshot: snap({ commercial: { mode: "existing", productId: product.id, title: "x" } }) });
+      const u = (await db.query("select product_id,status from product_units where id=$1", [r.unitId])).rows[0];
+      assert.deepEqual([u.product_id, u.status], [product.id, "received"]);
+      const after = (await db.query("select stock,visible_web from products where id=$1", [product.id])).rows[0];
+      assert.deepEqual([after.stock, after.visible_web], [product.stock, product.visible_web]);
+    });
+
+    await t.test("escanear una etiqueta de pieza la reconoce con su tipo (libre o asignada)", async () => {
+      const [ram] = (await command(a, "qr_batch", { count: 1, kind: "ram" })).labels.map(l => l.code);
+      const free = await one(B, "select erp_workshop_read(null,$1,0)->'qr' r", [ram.toLowerCase()]);
+      assert.deepEqual([free.kind, free.state], ["ram", "free"]);
+      const part = (await command(B, "component_receive", { qrCode: ram, kind: "ram", locationId: loc, componentCondition: "untested", snapshot: { kind: "ram" } })).unitId;
+      const assigned = await one(B, "select erp_workshop_read(null,$1,0)->'qr' r", [ram]);
+      assert.deepEqual([assigned.state, assigned.unit_id], ["assigned", part]);
+      assert.equal(await one(B, "select erp_workshop_read(null,'STUX-0001',0)->'qr' r"), null);
+    });
+
     await t.test("celular: dos lecturas seguidas llegan en orden, un reintento no se duplica y otro empleado no puede unirse", async () => {
       const desk = await client(ana, randomUUID()); const phone = await client(ana, randomUUID()); const intruder = await client(beto, randomUUID());
       try {

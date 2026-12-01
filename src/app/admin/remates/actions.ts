@@ -6,13 +6,20 @@ import { buildLabelsPdf } from "@/lib/workshop/labelsPdf";
 
 export type AuctionResult<T> = { ok: true; data: T } | { ok: false; error: string; message: string };
 // Avance y costos del lote: costo nulo = pendiente, 0 = sin costo. diferencia = total + gastos − asignado.
-export interface LotStats { computers: number; components: number; assignedCop: string; pendingCost: number; zeroCost: number; differenceCop: string }
+export interface LotStats { computers: number; components: number; assignedCop: string; pendingCost: number; zeroCost: number; differenceCop: string; computersDefined: number; computersPending: number }
 export interface AuctionLot { id: string; lotNumber: string; supplierName: string | null; purchasedOn: string; machines: number; memories: number; disks: number; totalPriceCop: string; notes: string | null; batchId: string; createdAt: string; labels: { code: string; state: string }[]; extraCostsCop: string; status: "open" | "closed"; receivedOn: string | null; stats: LotStats | null }
 export interface AuctionCreated { lot: AuctionLot; pdfBase64: string }
 
 const messages: Record<string, string> = {
   auction_units_1_to_200: "La suma de computadores, memorias y discos debe estar entre 1 y 200.",
   auction_invalid_request: "Revise los datos del remate: cantidades enteras y precio total en pesos sin decimales.",
+  auction_cost_overwrite_required: "Hay equipos con costo ya confirmado. Para cambiarlos marque «Reemplazar costos confirmados» y escriba el motivo.",
+  auction_cost_plan_changed: "El lote cambió desde que calculó el reparto. Vuelva a calcularlo y revíselo.",
+  auction_cost_no_targets: "No hay equipos para repartir (todos tienen costo o no hay equipos recibidos).",
+  auction_cost_negative: "Lo ya asignado supera el total del lote: no queda saldo para repartir. Revise los costos.",
+  auction_cost_unit_invalid: "Un equipo no pertenece a este lote.",
+  auction_cost_unit_locked: "Un equipo vendido o retirado no cambia de costo.",
+  workshop_cost_owned_by_purchase: "Ese equipo tiene el costo de una compra formal; se corrige en Compras.",
   auction_reason_required: "Escriba el motivo del ajuste (mínimo 3 letras).",
   auction_lot_missing: "No encontré ese lote. Recargue la página.",
   auction_idempotency_conflict: "Este envío ya se usó con datos diferentes. Recargue la página e inténtelo de nuevo.",
@@ -61,8 +68,8 @@ export async function listAuctionLots(args: { accessToken: unknown }): Promise<A
     if (labels.error) throw new Error(labels.error.message);
     const statsRes = rows.length ? await client.rpc("erp_auction_lot_stats", { p_lot_ids: rows.map(r => r.id as string) }) : { data: [], error: null };
     if (statsRes.error) throw new Error(statsRes.error.message);
-    const stats = new Map(((statsRes.data ?? []) as { lot_id: string; computers: number; components: number; assigned_cop: string; pending_cost: number; zero_cost: number; difference_cop: string }[])
-      .map(x => [x.lot_id, { computers: x.computers, components: x.components, assignedCop: x.assigned_cop, pendingCost: x.pending_cost, zeroCost: x.zero_cost, differenceCop: x.difference_cop } satisfies LotStats]));
+    const stats = new Map(((statsRes.data ?? []) as { lot_id: string; computers: number; components: number; assigned_cop: string; pending_cost: number; zero_cost: number; difference_cop: string; computers_defined: number; computers_pending: number }[])
+      .map(x => [x.lot_id, { computers: x.computers, components: x.components, assignedCop: x.assigned_cop, pendingCost: x.pending_cost, zeroCost: x.zero_cost, differenceCop: x.difference_cop, computersDefined: x.computers_defined, computersPending: x.computers_pending } satisfies LotStats]));
     return { ok: true, data: rows.map(r => ({ extraCostsCop: String(r.extra_costs_cop ?? "0"), status: r.status === "closed" ? "closed" as const : "open" as const, receivedOn: r.received_on ?? null, stats: stats.get(r.id as string) ?? null, id: r.id, lotNumber: r.lot_number, supplierName: r.supplier_name, purchasedOn: r.purchased_on, machines: r.machines, memories: r.memories, disks: r.disks, totalPriceCop: String(r.total_price_cop), notes: r.notes, batchId: r.qr_batch_id, createdAt: r.created_at,
       labels: (labels.data ?? []).filter(l => l.batch_id === r.qr_batch_id).map(l => ({ code: l.code as string, state: l.state as string })).sort((a, b) => a.code.localeCompare(b.code)) })) };
   } catch (error) { return failure(error); }
@@ -96,5 +103,42 @@ export async function updateAuctionLot(args: { accessToken: unknown } & z.input<
     const { error } = await client.rpc("erp_auction_lot_update", { p_lot: lotId, p_payload: payload, p_key: requestKey });
     if (error) throw new Error(error.message);
     return { ok: true, data: { id: lotId } };
+  } catch (error) { return failure(error); }
+}
+
+// Equipos del lote con su costo actual (nulo = pendiente).
+export interface LotUnit { id: string; unitCode: string; costCop: string | null; status: string; fromPurchase: boolean }
+export async function listLotUnits(args: { accessToken: unknown; lotId: string }): Promise<AuctionResult<LotUnit[]>> {
+  try {
+    const { client } = await requireErpPermission(args.accessToken, "users.manage");
+    const lotId = z.string().uuid().parse(args.lotId);
+    const { data, error } = await client.from("product_units").select("id,unit_code,acquisition_cost_cop,status,purchase_id").eq("auction_lot_id", lotId).eq("asset_kind", "computer").order("unit_code").limit(200);
+    if (error) throw new Error(error.message);
+    return { ok: true, data: (data ?? []).map(u => ({ id: u.id as string, unitCode: u.unit_code as string, costCop: u.acquisition_cost_cop == null ? null : String(u.acquisition_cost_cop), status: u.status as string, fromPurchase: !!u.purchase_id })) };
+  } catch (error) { return failure(error); }
+}
+// Vista previa del reparto equitativo: no escribe nada.
+export interface EqualPlan { amountCop: string; scope: "pending" | "all"; units: { unitId: string; unitCode: string; currentCop: string | null; costCop: string }[] }
+export async function previewEqualCosts(args: { accessToken: unknown; lotId: string; scope: "pending" | "all" }): Promise<AuctionResult<EqualPlan>> {
+  try {
+    const { client } = await requireErpPermission(args.accessToken, "users.manage");
+    const v = z.object({ lotId: z.string().uuid(), scope: z.enum(["pending", "all"]) }).parse(args);
+    const { data, error } = await client.rpc("erp_auction_lot_equal_plan", { p_lot: v.lotId, p_scope: v.scope });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: data as EqualPlan };
+  } catch (error) { return failure(error); }
+}
+// Aplicar costos: manual (por equipo, vacío = pendiente) o el reparto equitativo ya revisado. Auditado; sin asientos contables.
+const costsInput = z.object({ lotId: z.string().uuid(), requestKey: z.string().uuid(), reason: z.string().trim().min(3).max(1000), mode: z.enum(["manual", "equal"]),
+  scope: z.enum(["pending", "all"]).optional(), overwrite: z.boolean().optional(),
+  units: z.array(z.object({ unitId: z.string().uuid(), costCop: z.string().regex(/^\d{1,12}$/).nullable() })).min(1).max(200) });
+export async function applyLotCosts(args: { accessToken: unknown } & z.input<typeof costsInput>): Promise<AuctionResult<{ changed: number }>> {
+  try {
+    const { client } = await requireErpPermission(args.accessToken, "users.manage");
+    const { lotId, requestKey, ...payload } = costsInput.parse(args);
+    const clean = Object.fromEntries(Object.entries(payload).filter(([, v]) => v !== undefined));
+    const { data, error } = await client.rpc("erp_auction_lot_costs", { p_lot: lotId, p_payload: clean, p_key: requestKey });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: { changed: (data as { changed: number }).changed } };
   } catch (error) { return failure(error); }
 }

@@ -25,7 +25,7 @@ export interface WorkshopData {
   events: { id: string; event_type: string; reason: string | null; created_at: string; before_data: Record<string, unknown>; after_data: Record<string, unknown> }[];
   software: { id: string; name: string; edition: string | null; version: string | null; installed: boolean; tested: boolean; created_at: string }[];
   usb: { id: string; code: string; content: string; version: string | null; boot_modes: string[]; location_id: string | null; active: boolean }[];
-  qr: { code: string; state: "free" | "assigned" | "void"; unit_id: string | null } | null;
+  qr: { code: string; state: "free" | "assigned" | "void"; unit_id: string | null; kind?: string } | null;
 }
 export type WorkshopResult<T> = { ok: true; data: T } | { ok: false; error: string; message: string };
 
