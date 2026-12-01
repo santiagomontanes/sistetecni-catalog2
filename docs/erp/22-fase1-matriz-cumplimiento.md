@@ -141,3 +141,16 @@ Fecha: 2026-12-01. Rama `fix/entrada-unica-taller`. Compara `promp nuevo sistema
 6. 🟡 Pruebas con hardware: `21-fase1-pruebas-en-local.md` (H1–H6).
 7. Decisión tuya pendiente: regla de costo al despiezar (doc 18 §5).
 8. No aplicado en STAGING ni PRODUCCIÓN; sin push (`20-fase1-despliegue.md`).
+
+## 6. Ajustes finales (tercera revisión, commit eee0b09)
+
+| Requerimiento | Estado | Evidencia |
+|---|---|---|
+| Soportes de compra opcionales del lote | ✅ | `auction_lot_documents`, bucket `lot-documents`, `/api/admin/lots/documents`; S ajustes, E ajustes |
+| Compresión automática de fotos (2560 px, JPEG 0,85) | ✅ | `compressPhoto.ts`; U; E (PNG > 5 MB sube como JPEG ≤ 2560 px) |
+| Estación y sesión en cada evento (no se inventan en el pasado) | ✅ | triggers en `workshop_events`, `auction_lot_events`, `inventory_movements`; S, E (historial) |
+| Restricciones opcionales por ubicación | ✅ | `allowed_kinds`, `erp_workshop_location_rules`; S, E |
+| Costos de despiece (histórico intacto, residual, sin exceder ni repetir, sin asientos) | ✅ | `unit_cost_allocations`, doc 23; S (ejemplo 200.000), E |
+| Instrucciones de arranque local, celular HTTPS, cámara, lector USB, impresión a tamaño real | 🟡 | doc 24 (HTTPS en red no ejecutado aquí) |
+
+Pruebas: SQL 58/58, unitarias 534/534, E2E 36/36, migraciones 25/25. Pendientes reales que quedan: los puntos 5–8 de la sección 5, salvo los resueltos aquí (1, 3, 4 y 5).
