@@ -29,7 +29,8 @@ export function cleanCaption(raw?: string): string {
   return (raw ?? "").replace(/[^\x20-\x7E\u00A1-\u00FF]/g, "").replace(/\s+/g, " ").trim().slice(0, CAPTION_MAX);
 }
 
-export interface LabelGroup { codes: string[]; size: LabelSize | LabelSpec }
+// «captions»: texto propio por etiqueta (p. ej. el nombre de cada ubicación); si falta, se usa el del tamaño.
+export interface LabelGroup { codes: string[]; size: LabelSize | LabelSpec; captions?: string[] }
 
 // Un solo PDF con varios grupos (p. ej. equipos y memorias): cada grupo usa su propia medida y empieza en hoja nueva.
 // El QR contiene únicamente el STU: sin URL, PII ni servicios externos.
@@ -51,6 +52,10 @@ export async function buildLabelsPdfGroups(groups: LabelGroup[], title: string):
   const spec: LabelSpec = typeof group.size === "string" ? LABEL_PRESETS[group.size] : group.size;
   if (!(spec.qrCm >= QR_CM_MIN && spec.qrCm <= QR_CM_MAX)) throw new Error("labels_bad_size");
   const caption = cleanCaption(spec.caption);
+  const own = group.captions?.map(c => cleanCaption(c));
+  const captionAt = (i: number) => own?.[i] || caption;
+  const anyCaption = !!caption || !!own?.some(Boolean);
+  const widestCaption = [caption, ...(own ?? [])].reduce((a, b) => (b.length > a.length ? b : a), "");
   const strip = spec.layout === "strip";
   const sheet = (spec.sheet ?? (strip ? "letter" : "a4")) === "letter" ? LETTER : A4;
   const side = spec.qrCm * CM;
@@ -58,8 +63,8 @@ export async function buildLabelsPdfGroups(groups: LabelGroup[], title: string):
   const pad = strip && tight ? 0.1 * CM : PAD, quiet = strip && tight ? 1 : QUIET_MODULES;
   const widest = codes.reduce((a, b) => (b.length > a.length ? b : a));
   const stripFs = Math.min(14, Math.max(6, side * 0.264)), capFs = stripFs * 0.85;
-  const stripTextW = strip ? Math.max(bold.widthOfTextAtSize(widest, stripFs), caption ? regular.widthOfTextAtSize(caption, capFs) : 0) : 0;
-  const textH = strip ? 0 : (caption ? 1.1 : 0.6) * CM;
+  const stripTextW = strip ? Math.max(bold.widthOfTextAtSize(widest, stripFs), anyCaption ? regular.widthOfTextAtSize(widestCaption, capFs) : 0) : 0;
+  const textH = strip ? 0 : (anyCaption ? 1.1 : 0.6) * CM;
   const cellW = strip ? pad + side + 0.12 * CM + stripTextW + pad : side + pad * 2, cellH = side + textH + pad * 2;
   const cols = Math.max(1, Math.floor((sheet.w - MARGIN * 2) / cellW));
   const rows = Math.max(1, Math.floor((sheet.h - MARGIN * 2 - 0.8 * CM) / cellH));
@@ -69,6 +74,7 @@ export async function buildLabelsPdfGroups(groups: LabelGroup[], title: string):
   for (let p = 0; p < pages; p++) {
     const page = pdf.addPage([sheet.w, sheet.h]);
     codes.slice(p * perPage, (p + 1) * perPage).forEach((code, i) => {
+      const caption = captionAt(p * perPage + i);
       const col = i % cols, row = Math.floor(i / cols);
       const x = x0 + col * cellW, y = yTop - (row + 1) * cellH;
       // Borde de corte tenue.

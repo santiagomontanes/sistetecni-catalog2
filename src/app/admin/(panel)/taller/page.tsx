@@ -5,13 +5,15 @@ import Link from "next/link";
 import { callAdminAction } from "@/lib/callAdminAction";
 import { commandWorkshop, createWorkshopLabelsJobPdf, readWorkshop, searchWorkshopComponents } from "@/app/admin/taller/actions";
 import { defaultSizeFor, pdfUrl } from "./labelOptions";
-import { parseQr } from "@/lib/workshop/validation";
+import { parseLocationQr, parseQr } from "@/lib/workshop/validation";
 import type { WorkshopData, WorkshopUnit } from "@/lib/workshop/types";
 import CameraScanner from "./CameraScanner";
 import LabelsPanel from "./LabelsPanel";
 import LocationsPanel from "./LocationsPanel";
 import CpuCatalogPanel from "./CpuCatalogPanel";
 import DraftsPanel from "./DraftsPanel";
+import LocationView, { UNLOCATED } from "./LocationView";
+import LocationLabels from "./LocationLabels";
 import { findLocation, locationChoices, locationPath } from "@/lib/workshop/locations";
 import ReceptionForm, { type ReceptionTemplate } from "./ReceptionForm";
 import StationLink from "@/components/workshop/StationLink";
@@ -43,7 +45,7 @@ const phaseLabels: Record<string, string> = { reception: "Recepción", diagnosis
 export default function WorkshopPage() {
   const [data, setData] = useState<WorkshopData | null>(null);
   const [unitId, setUnitId] = useState<string>(); const [search, setSearch] = useState(""); const [offset, setOffset] = useState(0);
-  const [qr, setQr] = useState(""); const [status, setStatus] = useState("Conectando…"); const [error, setError] = useState("");
+  const [qr, setQr] = useState(""); const [locCode, setLocCode] = useState<string | null>(null); const [status, setStatus] = useState("Conectando…"); const [error, setError] = useState("");
   const [busy, setBusy] = useState(false); const [phase, setPhase] = useState<PhaseId>("1");
   const [formEpoch,setFormEpoch]=useState(0);
   // Último computador recibido: sirve de plantilla para el siguiente equipo igual (se recuerda en este navegador).
@@ -66,7 +68,7 @@ export default function WorkshopPage() {
   useEffect(() => { const params = new URLSearchParams(window.location.search); const initial = params.get("unit"); if (initial) setUnitId(initial); const code = params.get("qr"); if (code) { setSearch(code); setQr(code); } }, []);
   useEffect(() => { dirty.current = false; void load(true); const timer = setInterval(() => void load(), 5000); const reconnect = () => void load(); window.addEventListener("online", reconnect); return () => { clearInterval(timer); window.removeEventListener("online", reconnect); }; }, [load]);
   const selectUnit = useCallback((id: string) => { if(dirty.current&&!window.confirm("Hay campos sin guardar. ¿Descartarlos y abrir la unidad seleccionada?"))return; dirty.current = false; setQr(""); setUnitId(id); setPhase(p => (p === "1" ? "2" : p)); window.history.replaceState(null, "", `/admin/taller?unit=${encodeURIComponent(id)}`); }, []);
-  const scan = useCallback((raw: string) => { const code = parseQr(raw); if (!code) { setError("Código QR no válido. Use el código STU impreso."); return; } setQr(code); setSearch(code); setBlankForm(false); dirty.current = false; }, []);
+  const scan = useCallback((raw: string) => { const place = parseLocationQr(raw); if (place) { setLocCode(place); return; } const code = parseQr(raw); if (!code) { setError("Código QR no válido. Use el código STU impreso."); return; } setQr(code); setSearch(code); setBlankForm(false); dirty.current = false; }, []);
   const [prepOpen, setPrepOpen] = useState(false); const [labelPreset, setLabelPreset] = useState<{ size: "ram"; n: number; kind: "ram" }>();
   const relay = useRef<((value: string) => void) | null>(null);
   const scanAndRelay = useCallback((raw: string) => { scan(raw); relay.current?.(raw); }, [scan]);
@@ -164,7 +166,8 @@ export default function WorkshopPage() {
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold">Taller operativo</h1><p className="text-sm text-slate-600" role="status">{status}</p></div><button className={button} onClick={() => { if (!dirty.current || window.confirm("Descartar campos sin guardar y recuperar la versión del servidor?")) { dirty.current = false; void load(true); } }}>Recargar ficha</button></div>
     {error && <p role="alert" className="rounded bg-red-50 p-3 text-red-800">{error}</p>}
     {data && !data.enabled && <div className="rounded border border-amber-300 bg-amber-50 p-4"><p>El módulo está desactivado. Los datos existentes siguen disponibles.</p><button disabled={busy} className={button} onClick={() => { if (window.confirm("Activar el taller en este entorno después de verificar migraciones y pruebas?")) void command("configure", { enabled: true }); }}>Activar taller (solo administrador)</button></div>}
-    <div className="flex flex-wrap gap-3"><form className="flex gap-2" onSubmit={e => { e.preventDefault(); scanAndRelay(String(new FormData(e.currentTarget).get("code"))); }}><input name="code" aria-label="Código QR" placeholder="STU-… o URL" className={field} /><button className={primary}>Abrir QR</button></form><CameraScanner onScan={scanAndRelay} /><Link className={button} href="/admin/inventario">Inventario existente</Link></div>
+    <div className="flex flex-wrap gap-3"><form className="flex gap-2" onSubmit={e => { e.preventDefault(); scanAndRelay(String(new FormData(e.currentTarget).get("code"))); }}><input name="code" aria-label="Código QR" placeholder="STU-…, UBI:… o URL" className={field} /><button className={primary}>Abrir QR</button></form><CameraScanner onScan={scanAndRelay} /><select aria-label="Ver una ubicación" className={field} value="" onChange={e => { if (e.target.value) setLocCode(e.target.value); }}><option value="">Ver una ubicación…</option><option value={UNLOCATED}>Pendientes de ubicación</option>{locationChoices(locations).map(l => <option key={l.id} value={locations.find(x => x.id === l.id)?.code}>{l.path}</option>)}</select><Link className={button} href="/admin/inventario">Inventario existente</Link></div>
+    {locCode && <LocationView code={locCode} unit={unit ?? null} unitLocation={unit ? locationName(unit.location_id) : ""} onMove={async (locationId, reason) => !!(await command("move", versioned({ locationId, reason })))} onOpen={id => { setLocCode(null); selectUnit(id); }} onClose={() => setLocCode(null)} onCode={setLocCode} />}
     <div onChange={e => e.stopPropagation()}><StationLink unitId={unitId ?? null} onSelect={selectUnit} onRefresh={() => void load()} onScan={scan} sender={relay} /></div>
     {qr && data?.qr?.state === "void" && <p className="rounded bg-red-50 p-3">Etiqueta anulada. No puede reutilizarse.</p>}
     {qr && data && !data.qr && <p className="rounded bg-amber-50 p-3">No existe esta etiqueta. Compruebe el código impreso.</p>}
@@ -247,6 +250,7 @@ export default function WorkshopPage() {
     <details className={card} open={prepOpen || (!!data && data.locations.length === 0)} onToggle={e => setPrepOpen(e.currentTarget.open)}><summary className="cursor-pointer font-medium">Preparar taller: etiquetas QR y ubicaciones</summary><div className="mt-4 space-y-5">
       <LabelsPanel enabled={!!data?.enabled} hasLocations={locations.length > 0} presetSize={labelPreset} />
       <LocationsPanel locations={locations} disabled={busy || !data?.enabled} command={command} />
+      <LocationLabels locations={locations} />
       <CpuCatalogPanel />
       <form onSubmit={e => { e.preventDefault(); const fd = new FormData(e.currentTarget); if (window.confirm("¿Anular definitivamente esta etiqueta libre? Ese número STU no se podrá reutilizar.")) void command("qr_void", { code: String(fd.get("code")).trim().toUpperCase(), reason: String(fd.get("reason")) }); }} className={`space-y-2 ${card}`}><h2 className="text-lg font-semibold">3. Anular una etiqueta libre</h2><p className="text-sm text-slate-600">Si una etiqueta se dañó o se perdió antes de pegarla, anúlela con su código STU.</p><input name="code" placeholder="STU-000126" required className={field} /><input name="reason" placeholder="Motivo (ej: etiqueta dañada)" minLength={3} required className={field} /><button disabled={busy || !data?.enabled} className={button}>Anular etiqueta</button></form>
     </div></details>

@@ -78,3 +78,15 @@ test("tipo por código: el prefijo identifica el tipo sin confundir STUB con STU
   assert.equal(labelKindFromCode("STUM-0007"), "ram");
   assert.equal(labelKindFromCode("XYZ-1"), null);
 });
+
+import { parseLocationQr, parseQr } from "./validation";
+import { buildLabelsPdfGroups } from "./labelsPdf";
+test("QR de ubicación: UBI:CÓDIGO se distingue de equipos y piezas; cada etiqueta lleva su nombre", async () => {
+  assert.equal(parseLocationQr("ubi:mueble-a"), "MUEBLE-A");
+  assert.equal(parseLocationQr(" UBI:EST_01 "), "EST_01");
+  assert.equal(parseLocationQr("STU-000123"), null);
+  assert.equal(parseLocationQr("UBI:con espacio"), null);
+  assert.equal(parseQr("UBI:MUEBLE-A"), null, "un QR de ubicación nunca abre una recepción");
+  const doc = await PDFDocument.load(await buildLabelsPdfGroups([{ codes: ["UBI:A", "UBI:B-1"], size: "medium", captions: ["Mueble A", "Mueble A > Estante 1"] }], "Ubicaciones"));
+  assert.equal(doc.getPageCount(), 1);
+});

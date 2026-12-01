@@ -99,3 +99,10 @@ export function parseQr(value: string): string | null {
   if (short) return `STU-${short[1].padStart(6, "0")}`;
   try { const url = new URL(trimmed); const qr = url.searchParams.get("qr"); return qr && (/^STU-\d{6,}$/i.test(qr) || partCodePattern.test(qr.toUpperCase())) ? qr.toUpperCase() : null; } catch { return null; }
 }
+
+// QR de una ubicación: «UBI:CÓDIGO». Los dos puntos no existen en códigos de equipo o pieza, así que no hay confusión.
+export function parseLocationQr(value: string): string | null {
+  const m = /^\s*UBI:([A-Z0-9_-]{1,32})\s*$/i.exec(value);
+  return m ? m[1].toUpperCase() : null;
+}
+export const locationQr = (code: string) => `UBI:${code}`;

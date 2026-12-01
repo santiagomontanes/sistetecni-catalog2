@@ -3,13 +3,14 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireErpPermission } from "@/lib/erpAuth/auth";
-import { validateWorkshopCommand } from "@/lib/workshop/validation";
+import { locationQr, validateWorkshopCommand } from "@/lib/workshop/validation";
 import { partKinds, labelKindFromCode, labelKindName } from "@/lib/workshop/partKinds";
 import { MAX_CELLS, planSheets, sheetCellFit, sheetGeometry } from "@/lib/workshop/sheetTemplate";
 import { buildLabelsPdf, buildLabelsPdfGroups, buildSheetLabelsPdf, type SheetLabel, CAPTION_MAX, type LabelGroup, LABEL_PRESETS, QR_CM_MAX, QR_CM_MIN, type LabelSpec } from "@/lib/workshop/labelsPdf";
 import type { CpuEntry, OpenLot, WorkshopData, WorkshopResult, WorkshopUnit } from "@/lib/workshop/types";
 
 const messages: Record<string, string> = {
+  workshop_location_missing: "No existe esa ubicación. Revise la etiqueta o créela en «Preparar taller».",
   workshop_qr_reserved: "Otra persona está registrando esta etiqueta (borrador abierto). Pídale que la termine o la libere, o espere a que venza.",
   workshop_draft_required: "Guarde primero el borrador de la recepción para registrar piezas retiradas.",
   workshop_draft_part_invalid: "Esa pieza ya está enlazada a otro equipo o no salió de esta recepción.",
@@ -346,5 +347,41 @@ export async function cancelReceptionDraft(input: { accessToken: unknown; qr: st
     const { data, error } = await client.rpc("erp_reception_draft_cancel", { p_qr: v.qr, p_reason: v.reason });
     if (error) throw new Error(error.message);
     return { ok: true, data: data as ReceptionDraft };
+  } catch (error) { return failure(error); }
+}
+
+// Ubicaciones: contenido al escanear su QR, pendientes de ubicación y etiquetas para pegar en estantes y cajones.
+export interface LocationItem { id: string; unit_code: string; asset_kind: string; status: string; workshop_phase: string | null; component_condition: string | null; component_attributes: Record<string, unknown>; preliminary_condition: string | null; row_version: number; installedParts: number }
+export interface LocationContents { location: { id: string; code: string; name: string; active: boolean; path: string }; children: { id: string; code: string; name: string; active: boolean; items: number }[]; items: LocationItem[]; recent: { unitId: string; unitCode: string; at: string; reason: string | null; direction: "in" | "out"; from: string | null; to: string | null }[] }
+export async function getLocationContents(input: { accessToken: unknown; code: string }): Promise<WorkshopResult<LocationContents>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.read");
+    const code = z.string().trim().regex(/^(UBI:)?[A-Za-z0-9_-]{1,32}$/).parse(input.code);
+    const { data, error } = await client.rpc("erp_workshop_location_contents", { p_code: code });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: data as LocationContents };
+  } catch (error) { return failure(error); }
+}
+export async function listUnlocated(input: { accessToken: unknown }): Promise<WorkshopResult<{ id: string; unit_code: string; asset_kind: string; status: string; component_condition: string | null; created_at: string }[]>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.read");
+    const { data, error } = await client.rpc("erp_workshop_unlocated");
+    if (error) throw new Error(error.message);
+    return { ok: true, data: data ?? [] };
+  } catch (error) { return failure(error); }
+}
+export async function locationLabelsPdf(input: { accessToken: unknown; ids: string[]; size: string }): Promise<WorkshopResult<{ pdfBase64: string; count: number }>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.read");
+    const v = z.object({ ids: z.array(z.string().uuid()).min(1).max(200), size: z.enum(["small", "medium", "large"]) }).parse(input);
+    const { data, error } = await client.from("workshop_locations").select("id,code,name,parent_id");
+    if (error) throw new Error(error.message);
+    const all = (data ?? []) as { id: string; code: string; name: string; parent_id: string | null }[];
+    const path = (id: string | null, depth = 0): string => { const l = all.find(x => x.id === id); return !l ? "" : depth > 10 ? l.name : [path(l.parent_id, depth + 1), l.name].filter(Boolean).join(" > "); };
+    const chosen = all.filter(l => v.ids.includes(l.id)).sort((a, b) => path(a.id).localeCompare(path(b.id), "es"));
+    if (!chosen.length) return { ok: false, error: "workshop_location_missing", message: "No encontré esas ubicaciones." };
+    // El QR lleva UBI:CÓDIGO; debajo va el nombre legible (si es largo, la parte final de la ruta).
+    const bytes = await buildLabelsPdfGroups([{ codes: chosen.map(l => locationQr(l.code)), size: v.size, captions: chosen.map(l => { const p = path(l.id); return p.length > CAPTION_MAX ? `…${p.slice(-(CAPTION_MAX - 1))}` : p; }) }], "Ubicaciones SISTETECNI");
+    return { ok: true, data: { pdfBase64: Buffer.from(bytes).toString("base64"), count: chosen.length } };
   } catch (error) { return failure(error); }
 }
