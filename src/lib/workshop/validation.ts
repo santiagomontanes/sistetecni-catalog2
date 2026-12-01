@@ -15,16 +15,19 @@ export const componentSchema = z.object({
   connector: optionalText(80), voltage: z.number().positive().nullable().optional(),
   current: z.number().positive().nullable().optional(), watts: z.number().positive().nullable().optional(),
   notes: optionalText(500),
+  brand: optionalText(60), reference: optionalText(80), serial: optionalText(120), speedMhz: z.number().int().positive().max(20000).nullable().optional(),
+  installation: z.enum(["removable", "soldered", "integrated", "unknown"]).optional(),
+  // Pieza retirada mientras la recepción de su equipo seguía en borrador (el servidor exige el borrador propio de ese QR).
+  fromReceptionQr: z.string().regex(/^STU-\d{6,}$/).optional(),
 }).strict();
 // Pieza tal como se recibe: además de sus datos, cómo está montada, si funciona y qué se hace con ella.
 // Retirar exige que no esté soldada ni integrada; la etiqueta y la ubicación propias solo aplican a las retiradas.
 export const receptionPartSchema = componentSchema.extend({
-  brand: optionalText(60), reference: optionalText(80), serial: optionalText(120), speedMhz: z.number().int().positive().max(20000).nullable().optional(),
-  installation: z.enum(["removable", "soldered", "integrated", "unknown"]).optional(),
   condition: z.enum(["untested", "functional", "defective"]).optional(),
   action: z.enum(["keep", "remove"]).optional(),
-  qrCode: z.string().regex(partCodePattern).optional(), locationId: uuid.optional(),
-}).refine(p => p.action !== "remove" || (p.installation !== "soldered" && p.installation !== "integrated"), { message: "Una pieza soldada o integrada no se retira", path: ["action"] })
+  qrCode: z.string().regex(partCodePattern).optional(), locationId: uuid.optional(), componentId: uuid.optional(),
+}).refine(p => p.componentId === undefined || p.action === "remove", { message: "Solo una pieza retirada puede estar ya registrada", path: ["componentId"] })
+  .refine(p => p.action !== "remove" || (p.installation !== "soldered" && p.installation !== "integrated"), { message: "Una pieza soldada o integrada no se retira", path: ["action"] })
   .refine(p => p.action === "remove" || (p.qrCode === undefined && p.locationId === undefined), { message: "Etiqueta y ubicación propias solo para piezas retiradas", path: ["qrCode"] });
 const yesNo = z.enum(["yes", "no", "unchecked"]);
 export const cpuSchema = z.discriminatedUnion("status", [

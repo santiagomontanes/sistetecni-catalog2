@@ -11,6 +11,7 @@ import CameraScanner from "./CameraScanner";
 import LabelsPanel from "./LabelsPanel";
 import LocationsPanel from "./LocationsPanel";
 import CpuCatalogPanel from "./CpuCatalogPanel";
+import DraftsPanel from "./DraftsPanel";
 import { findLocation, locationChoices, locationPath } from "@/lib/workshop/locations";
 import ReceptionForm, { type ReceptionTemplate } from "./ReceptionForm";
 import StationLink from "@/components/workshop/StationLink";
@@ -168,7 +169,7 @@ export default function WorkshopPage() {
     {qr && data?.qr?.state === "void" && <p className="rounded bg-red-50 p-3">Etiqueta anulada. No puede reutilizarse.</p>}
     {qr && data && !data.qr && <p className="rounded bg-amber-50 p-3">No existe esta etiqueta. Compruebe el código impreso.</p>}
     <div role="tablist" aria-label="Fases del taller" className="grid grid-cols-2 gap-2 lg:grid-cols-5">{PHASES.map(ph => <button key={ph.id} role="tab" type="button" aria-selected={phase === ph.id} onClick={() => setPhase(ph.id)} className={`flex items-center gap-3 rounded-xl border p-3 text-left transition ${phase === ph.id ? "border-primary bg-primary text-white shadow" : "border-border bg-white hover:bg-surface"}`}><span aria-hidden className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${phase === ph.id ? "bg-white text-primary" : "bg-surface text-slate-700"}`}>{ph.id}</span><span><span className="block font-semibold">{ph.label.replace(/^Fase \d · /, "")}<span className="sr-only">{" "}{ph.label.slice(0, 6)}</span></span><span className={`block text-xs ${phase === ph.id ? "text-white/80" : "text-slate-500"}`}>{ph.hint}</span></span></button>)}</div>
-    {qr && data?.qr?.state === "free" && <ReceptionForm key={`${qr}:${blankForm}`} qr={qr} locations={locations} disabled={busy || !data.enabled} template={blankForm || !qr.startsWith("STU-") ? undefined : lastReception} onBlank={() => setBlankForm(true)} onReceive={async payload => {
+    {qr && data?.qr?.state === "free" && <ReceptionForm key={`${qr}:${blankForm}`} qr={qr} locations={locations} disabled={busy || !data.enabled} template={blankForm || !qr.startsWith("STU-") ? undefined : lastReception} onBlank={() => setBlankForm(true)} registerPart={async payload => { const r = await command("component_receive", payload); return typeof r?.unitId === "string" ? { unitId: r.unitId, unitCode: String(r.unitCode ?? "") } : null; }} onReceive={async payload => {
       const result = await command("receive", payload);
       if (typeof result?.unitId === "string") {
         const snapshot = (payload.snapshot ?? {}) as Record<string, unknown>;
@@ -242,6 +243,7 @@ export default function WorkshopPage() {
     </section>}
     {!unit && (phase === "2" || phase === "3") && <form className={`flex flex-wrap items-center gap-2 ${card}`} onChange={e => e.stopPropagation()} onSubmit={e => { e.preventDefault(); scan(String(new FormData(e.currentTarget).get("stu"))); }}><label className="text-sm">¿De qué unidad? Escribe su STU<input name="stu" aria-label="STU de la unidad" placeholder="STU-000126" className={`${field} mt-1`} /></label><button className={button}>Abrir unidad</button></form>}
     <div hidden={phase !== "1"} className="space-y-5">
+    {!qr && <DraftsPanel />}
     <details className={card} open={prepOpen || (!!data && data.locations.length === 0)} onToggle={e => setPrepOpen(e.currentTarget.open)}><summary className="cursor-pointer font-medium">Preparar taller: etiquetas QR y ubicaciones</summary><div className="mt-4 space-y-5">
       <LabelsPanel enabled={!!data?.enabled} hasLocations={locations.length > 0} presetSize={labelPreset} />
       <LocationsPanel locations={locations} disabled={busy || !data?.enabled} command={command} />

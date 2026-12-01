@@ -10,13 +10,19 @@ export interface Part {
   technology?: "HDD" | "SSD"; interface?: "SATA" | "NVMe" | "IDE" | "SAS" | "unknown"; connector?: string; voltage?: number | null; current?: number | null; watts?: number | null;
   brand?: string; reference?: string; serial?: string; speedMhz?: number | null;
   installation?: "removable" | "soldered" | "integrated" | "unknown"; condition?: "untested" | "functional" | "defective"; action?: "keep" | "remove"; qrCode?: string; locationId?: string;
+  // Retiro ya confirmado mientras la recepción seguía en borrador: la pieza existe en inventario con este código.
+  componentId?: string; registeredCode?: string;
 }
 const small = "rounded-lg border border-border bg-white p-2";
 const fixed = (p: Part) => p.installation === "soldered" || p.installation === "integrated";
 
 // Una pieza física. «Conservar» es lo predeterminado: registrarla no la retira. Retirar pide (opcional) la etiqueta impresa y su ubicación.
-export function PartRow({ part, index, locations, onChange, onRemoveRow }: { part: Part; index: number; locations: { id: string; path: string }[]; onChange: (c: Partial<Part>) => void; onRemoveRow: () => void }) {
+export function PartRow({ part, index, locations, onChange, onRemoveRow, onRegister }: { part: Part; index: number; locations: { id: string; path: string }[]; onChange: (c: Partial<Part>) => void; onRemoveRow: () => void; onRegister?: () => void }) {
   const removing = part.action === "remove";
+  if (part.componentId) return <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm">
+    <span className="rounded-full bg-emerald-600/10 px-2.5 py-0.5 font-semibold text-emerald-800">{partKindNames[part.kind]} #{index + 1}</span>
+    <span>Retiro ya registrado como <strong>{part.registeredCode}</strong> · {locations.find(l => l.id === part.locationId)?.path ?? "ubicación pendiente"}. Se enlaza a este equipo al confirmar la recepción.</span>
+  </div>;
   return <div className={`space-y-2 rounded-lg border p-3 ${removing ? "border-amber-300 bg-amber-50/60" : "border-border bg-white"}`}>
     <div className="flex flex-wrap items-center gap-2">
       <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-sm font-semibold text-primary">{partKindNames[part.kind]} #{index + 1}</span>
@@ -57,6 +63,7 @@ export function PartRow({ part, index, locations, onChange, onRemoveRow }: { par
       <label>Etiqueta QR de la pieza (opcional)<input aria-label="Etiqueta de la pieza retirada" className={`block w-44 ${small}`} placeholder="Escanee o escriba" defaultValue={part.qrCode ?? ""} onBlur={e => { const code = e.target.value.trim() ? parseQr(e.target.value) : null; e.target.value = code ?? e.target.value; onChange({ qrCode: code ?? undefined }); }} /></label>
       <label>Dónde queda<select aria-label="Ubicación de la pieza retirada" className={`block ${small}`} value={part.locationId ?? ""} onChange={e => onChange({ locationId: e.target.value || undefined })}>
         <option value="">Ubicación pendiente</option>{locations.map(l => <option key={l.id} value={l.id}>{l.path}</option>)}</select></label>
+      {onRegister && <button type="button" className="rounded-lg border border-amber-500 bg-white px-3 py-2 font-medium text-amber-900 hover:bg-amber-100" onClick={onRegister}>Ya la saqué: registrar ahora</button>}
       <span className="text-xs text-slate-600">Sin etiqueta se le asigna un código nuevo de su tipo. Queda «{partConditionOptions.find(o => o.value === (part.condition ?? "untested"))?.label}» y solo se instala en otro equipo si funciona.</span>
     </div>}
   </div>;
@@ -64,10 +71,12 @@ export function PartRow({ part, index, locations, onChange, onRemoveRow }: { par
 
 // Para enviar: sin campos vacíos ni datos de retiro en piezas conservadas.
 export function cleanPart(part: Part): Record<string, unknown> {
-  const { _k, ...rest } = part; void _k;
+  const { _k, registeredCode, ...rest } = part; void _k; void registeredCode;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(rest)) if (v !== undefined && v !== "" && v !== null) out[k] = typeof v === "string" ? v.trim() : v;
   for (const k of ["capacityGb", "voltage", "current", "watts", "speedMhz"] as const) if (part[k] === null) out[k] = null;
-  if (part.action !== "remove") { delete out.qrCode; delete out.locationId; out.action = "keep"; }
+  if (part.action !== "remove") { delete out.qrCode; delete out.locationId; delete out.componentId; out.action = "keep"; }
+  // Ya registrada: el servidor la enlaza por su id; su etiqueta y ubicación ya quedaron guardadas.
+  if (part.componentId) { delete out.qrCode; delete out.locationId; }
   return out;
 }

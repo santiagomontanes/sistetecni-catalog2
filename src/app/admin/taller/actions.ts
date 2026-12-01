@@ -10,6 +10,11 @@ import { buildLabelsPdf, buildLabelsPdfGroups, buildSheetLabelsPdf, type SheetLa
 import type { CpuEntry, OpenLot, WorkshopData, WorkshopResult, WorkshopUnit } from "@/lib/workshop/types";
 
 const messages: Record<string, string> = {
+  workshop_qr_reserved: "Otra persona está registrando esta etiqueta (borrador abierto). Pídale que la termine o la libere, o espere a que venza.",
+  workshop_draft_required: "Guarde primero el borrador de la recepción para registrar piezas retiradas.",
+  workshop_draft_part_invalid: "Esa pieza ya está enlazada a otro equipo o no salió de esta recepción.",
+  workshop_draft_missing: "Ya no hay un borrador abierto para esa etiqueta.",
+  workshop_draft_invalid: "El borrador es demasiado grande o no es válido.",
   workshop_cpu_invalid: "El procesador no coincide con el catálogo. Elija de las listas o márquelo como pendiente.",
   workshop_cpu_family_missing: "Esa familia no existe en el catálogo. Agréguela primero.",
   workshop_cpu_generation_invalid: "Elija una generación válida para esa familia.",
@@ -302,5 +307,44 @@ export async function findSerialMatches(input: { accessToken: unknown; serial: s
     const { data, error } = await client.rpc("erp_workshop_serial_matches", { p_serial: serial });
     if (error) throw new Error(error.message);
     return { ok: true, data: data ?? [] };
+  } catch (error) { return failure(error); }
+}
+
+// Borradores de recepción: el dueño guarda y recupera; mientras está vigente la etiqueta queda reservada para él.
+export interface ReceptionDraft { id: string; qrCode: string; status: string; version: number; ownerName: string; mine: boolean; createdAt: string; updatedAt: string; expiresAt: string; summary: { brand?: string | null; model?: string | null; lot?: string | null }; payload?: Record<string, unknown> }
+const draftQr = z.string().trim().regex(/^STU-\d{6,}$/);
+export async function saveReceptionDraft(input: { accessToken: unknown; qr: string; payload: unknown; version: number | null }): Promise<WorkshopResult<ReceptionDraft>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.manage");
+    const v = z.object({ qr: draftQr, payload: z.record(z.unknown()), version: z.number().int().positive().nullable() }).parse(input);
+    if (JSON.stringify(v.payload).length > 80000) return { ok: false, error: "workshop_draft_invalid", message: messages.workshop_draft_invalid };
+    const { data, error } = await client.rpc("erp_reception_draft_save", { p_qr: v.qr, p_payload: v.payload, p_version: v.version });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: data as ReceptionDraft };
+  } catch (error) { return failure(error); }
+}
+export async function getReceptionDraft(input: { accessToken: unknown; qr: string }): Promise<WorkshopResult<ReceptionDraft | null>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.read");
+    const { data, error } = await client.rpc("erp_reception_draft_get", { p_qr: draftQr.parse(input.qr) });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: (data ?? null) as ReceptionDraft | null };
+  } catch (error) { return failure(error); }
+}
+export async function listReceptionDrafts(input: { accessToken: unknown }): Promise<WorkshopResult<ReceptionDraft[]>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.read");
+    const { data, error } = await client.rpc("erp_reception_drafts_list");
+    if (error) throw new Error(error.message);
+    return { ok: true, data: (data ?? []) as ReceptionDraft[] };
+  } catch (error) { return failure(error); }
+}
+export async function cancelReceptionDraft(input: { accessToken: unknown; qr: string; reason: string }): Promise<WorkshopResult<ReceptionDraft>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.manage");
+    const v = z.object({ qr: draftQr, reason: z.string().trim().min(3).max(1000) }).parse(input);
+    const { data, error } = await client.rpc("erp_reception_draft_cancel", { p_qr: v.qr, p_reason: v.reason });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: data as ReceptionDraft };
   } catch (error) { return failure(error); }
 }

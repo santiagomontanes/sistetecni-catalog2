@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { CpuEntry, OpenLot, WorkshopLocation } from "@/lib/workshop/types";
 import { callAdminAction } from "@/lib/callAdminAction";
-import { findSerialMatches, listCpuCatalog, listOpenLots } from "@/app/admin/taller/actions";
+import { cancelReceptionDraft, findSerialMatches, getReceptionDraft, listCpuCatalog, listOpenLots, saveReceptionDraft } from "@/app/admin/taller/actions";
 import { locationChoices } from "@/lib/workshop/locations";
 import Pick from "@/components/workshop/Pick";
 import { capacityLabel, pendingWorkPresets, screenInchOptions, screenTypeOptions } from "@/lib/workshop/presets";
@@ -25,7 +25,9 @@ const three = (name: string, label: string, value: string, set: (v: string) => v
 export interface ReceptionTemplate { from: string; costCop?: string; lotId?: string; locationId?: string; snapshot: Record<string, unknown> }
 const fresh = (p: Part): Part => ({ ...p, _k: nextKey++, action: "keep", condition: "untested", serial: undefined, qrCode: undefined, locationId: undefined });
 
-export default function ReceptionForm({ qr, locations, disabled, template, onBlank, onReceive }: { qr: string; locations: WorkshopLocation[]; disabled: boolean; template?: ReceptionTemplate; onBlank?: () => void; onReceive: (payload: Record<string, unknown>) => Promise<void> }) {
+type RegisterPart = (payload: Record<string, unknown>) => Promise<{ unitId: string; unitCode: string } | null>;
+type DraftInfo = { state: "new" | "saving" | "saved" | "error" | "blocked"; version: number | null; savedAt?: string; owner?: string; expiresAt?: string; message?: string };
+export default function ReceptionForm({ qr, locations, disabled, template, onBlank, onReceive, registerPart }: { qr: string; locations: WorkshopLocation[]; disabled: boolean; template?: ReceptionTemplate; onBlank?: () => void; onReceive: (payload: Record<string, unknown>) => Promise<void>; registerPart?: RegisterPart }) {
   const t = template?.snapshot ?? {};
   const text = (k: string) => (typeof t[k] === "string" ? (t[k] as string) : "");
   const [f, setF] = useState({
@@ -43,6 +45,61 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
   const [lots, setLots] = useState<OpenLot[]>([]); const [catalog, setCatalog] = useState<CpuEntry[]>([]);
   const [dupes, setDupes] = useState<{ id: string; unit_code: string }[]>([]);
   const places = useMemo(() => locationChoices(locations), [locations]);
+  // Borrador: se guarda solo al cambiar algo (abrir una etiqueta no la reserva). Mientras está vigente nadie más puede registrarla.
+  const [draft, setDraft] = useState<DraftInfo>({ state: "new", version: null });
+  const [loaded, setLoaded] = useState(false);
+  const lastSaved = useRef(""); const versionRef = useRef<number | null>(null);
+  const state = { f, inches, cpu, parts, noRam, noStorage, work, otherWork, costPending };
+  const stateJson = JSON.stringify(state);
+  useEffect(() => {
+    let live = true;
+    void callAdminAction(getReceptionDraft, { qr }).then(r => {
+      if (!live) return;
+      const d = r.ok ? r.data : null;
+      if (d && !d.mine) setDraft({ state: "blocked", version: null, owner: d.ownerName, expiresAt: d.expiresAt });
+      else if (d?.payload) {
+        const p = d.payload as Partial<typeof state>;
+        if (p.f) setF(x => ({ ...x, ...p.f })); if (p.inches !== undefined) setInches(p.inches); if (p.cpu) setCpu(p.cpu);
+        if (Array.isArray(p.parts)) setParts(p.parts.map(x => ({ ...x, _k: nextKey++ })));
+        setNoRam(!!p.noRam); setNoStorage(!!p.noStorage); setWork(p.work ?? []); setOtherWork(p.otherWork ?? ""); setCostPending(!!p.costPending);
+        versionRef.current = d.version; setDraft({ state: "saved", version: d.version, savedAt: d.updatedAt, message: "Se recuperó su borrador." });
+      }
+    }).catch(() => undefined).finally(() => { if (live) setLoaded(true); });
+    return () => { live = false; };
+  }, [qr]);
+  useEffect(() => { if (loaded && !lastSaved.current) lastSaved.current = stateJson; }, [loaded, stateJson]);
+  async function saveDraft(json: string): Promise<boolean> {
+    setDraft(d => ({ ...d, state: "saving" }));
+    try {
+      const r = await callAdminAction(saveReceptionDraft, { qr, payload: JSON.parse(json), version: versionRef.current });
+      // Reservada por otro, ya recibida o modificada en otra pestaña: no se reintenta solo; el resto de errores sí.
+      if (!r.ok) {
+        const terminal = ["workshop_qr_reserved", "workshop_qr_not_free", "workshop_version_conflict"].includes(r.error); setDraft(d => ({ ...d, state: terminal ? "blocked" : "error", owner: undefined, message: r.error === "workshop_version_conflict" ? "Este borrador se modificó en otra pestaña o equipo. Recargue la página para continuar con la versión más reciente." : r.message })); return false;
+      }
+      versionRef.current = r.data.version; lastSaved.current = json;
+      setDraft({ state: "saved", version: r.data.version, savedAt: r.data.updatedAt }); return true;
+    } catch { setDraft(d => ({ ...d, state: "error", message: "Sin conexión: el borrador se guardará al reconectar." })); return false; }
+  }
+  useEffect(() => {
+    if (!loaded || disabled || draft.state === "blocked" || draft.state === "saving" || !lastSaved.current || stateJson === lastSaved.current) return;
+    const timer = window.setTimeout(() => void saveDraft(stateJson), draft.state === "error" ? 5000 : 1200);
+    return () => window.clearTimeout(timer);
+  }); // se reevalúa en cada render: guarda 1,2 s después del último cambio y reintenta si falló
+  async function discard() {
+    const reason = window.prompt("¿Por qué descarta esta recepción? (libera la etiqueta)", "Etiqueta escaneada por error");
+    if (!reason || reason.trim().length < 3) return;
+    const r = await callAdminAction(cancelReceptionDraft, { qr, reason });
+    if (!r.ok) { setDraft(d => ({ ...d, message: r.message })); return; }
+    window.location.assign("/admin/taller");
+  }
+  async function registerNow(p: Part) {
+    if (!registerPart) return;
+    if (!p.locationId) { setDraft(d => ({ ...d, message: "Elija dónde queda la pieza para registrarla ahora." })); return; }
+    if (versionRef.current === null && !(await saveDraft(stateJson))) return;
+    const attrs = cleanPart(p); delete attrs.action; delete attrs.condition; delete attrs.qrCode; delete attrs.locationId; delete attrs.componentId;
+    const r = await registerPart({ kind: p.kind, locationId: p.locationId, componentCondition: p.condition ?? "untested", ...(p.qrCode ? { qrCode: p.qrCode } : {}), snapshot: { ...attrs, kind: p.kind, fromReceptionQr: qr } });
+    if (r) update(p._k, { componentId: r.unitId, registeredCode: r.unitCode });
+  }
   // Lotes y catálogo se cargan al abrir; si fallan, se puede recibir igual (sin lote, procesador pendiente).
   useEffect(() => {
     let live = true;
@@ -52,7 +109,7 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
   }, []);
   const update = (k: number, c: Partial<Part>) => setParts(v => v.map(p => p._k === k ? { ...p, ...c } : p));
   const add = (kind: PartKind) => setParts(v => [...v, { kind, _k: nextKey++, action: "keep", condition: "untested", installation: kind === "ram" || kind === "storage" || kind === "battery" ? "removable" : undefined }]);
-  const rows = (kinds: PartKind[]) => parts.filter(p => kinds.includes(p.kind)).map((p, i) => <PartRow key={p._k} part={p} index={i} locations={places} onChange={c => update(p._k, c)} onRemoveRow={() => setParts(v => v.filter(x => x._k !== p._k))} />);
+  const rows = (kinds: PartKind[]) => parts.filter(p => kinds.includes(p.kind)).map((p, i) => <PartRow key={p._k} part={p} index={i} locations={places} onChange={c => update(p._k, c)} onRemoveRow={() => setParts(v => v.filter(x => x._k !== p._k))} onRegister={registerPart ? () => void registerNow(p) : undefined} />);
   const toggleWork = (w: string) => setWork(v => v.includes(w) ? v.filter(x => x !== w) : [...v, w]);
   function battery(v: string) {
     set("hasBattery")(v);
@@ -89,9 +146,10 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
 
   return <form onSubmit={e => { e.preventDefault(); submit(); }} className="space-y-4 rounded-xl border border-border bg-white p-5 shadow-sm">
     <div><h2 className="text-lg font-semibold">Recepción · {qr}</h2><p className="text-sm text-slate-600">Registre lo observado. Deje «pendiente» lo que no sepa: nada de esto impide recibir un equipo dañado o incompleto. Las fotos son opcionales y se agregan desde la ficha.</p></div>
+    {draft.state === "blocked" && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{draft.owner ? <>Esta etiqueta la está registrando <strong>{draft.owner}</strong> (borrador abierto{draft.expiresAt ? `, vence ${new Date(draft.expiresAt).toLocaleString("es-CO")}` : ""}). No se puede registrar dos veces.</> : draft.message} <button type="button" className="ml-2 underline" onClick={() => void discard()}>Liberarla (solo administrador)</button></p>}
     <nav aria-label="Pasos de la recepción" className="sticky top-0 z-10 -mx-2 flex gap-1 overflow-x-auto bg-white/95 px-2 py-2 text-xs backdrop-blur">{STEPS.map(([id, label], i) => <a key={id} href={`#paso-${id}`} className="shrink-0 rounded-full border border-border px-2.5 py-1 hover:bg-primary/10">{i + 1}. {label}</a>)}</nav>
     {template && <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm"><span>Datos copiados de <strong>{template.from}</strong>: lote, marca, modelo, procesador, procedencia, costo, pantalla, ubicación y piezas. Revíselos; el serial, el estado de cada pieza, las pruebas y las observaciones quedan en blanco. Cada pieza recibirá su propio código nuevo.</span>{onBlank && <button type="button" className="rounded-lg border border-primary/40 px-3 py-1.5 font-medium text-primary hover:bg-primary/10" onClick={onBlank}>Empezar en blanco</button>}</div>}
-    <fieldset disabled={disabled} className="space-y-4">
+    <fieldset disabled={disabled || draft.state === "blocked" || !loaded} className="space-y-4">
       <section className={sectionClass}><Step n={1} id="identificacion" title="Identificación y compra" hint="El STU es la identidad del equipo; el serial del fabricante es un dato más." /><div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm font-medium sm:col-span-2">Lote de compra<select name="lot" className={inputClass} value={f.lot} onChange={e => set("lot")(e.target.value)}><option value="">Compra individual (sin lote)</option>{lots.map(l => <option key={l.id} value={l.id}>{l.lot_number}{l.supplier_name ? ` · ${l.supplier_name}` : ""} · {l.received}/{l.expected} recibidos</option>)}</select><span className="mt-1 block text-xs font-normal text-slate-500">Si la etiqueta se imprimió para un lote, el equipo queda en ese lote aunque no lo elija.</span></label>
         <label className="text-sm font-medium">Marca<input className={inputClass} name="brand" value={f.brand} onChange={e => set("brand")(e.target.value)} /></label>
@@ -167,7 +225,11 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
         <p className="text-xs text-slate-600">Nada se mueve hasta confirmar. Al confirmar se asigna el QR, se crean los códigos de las piezas y las retiradas pasan al inventario en una sola operación; se registran su usuario, la fecha y la hora.</p>
       </section>
       {costError && <p role="alert" className="text-sm font-medium text-red-700">{costError}</p>}
-      <button className="w-full rounded-lg bg-primary px-4 py-3 text-base font-semibold text-white shadow hover:opacity-90 disabled:opacity-50 sm:w-auto" type="submit">Registrar y asignar QR</button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button className="w-full rounded-lg bg-primary px-4 py-3 text-base font-semibold text-white shadow hover:opacity-90 disabled:opacity-50 sm:w-auto" type="submit">Registrar y asignar QR</button>
+        <span aria-live="polite" className={`text-sm ${draft.state === "error" ? "text-red-700" : "text-slate-600"}`}>{draft.state === "saving" ? "Guardando borrador…" : draft.state === "saved" ? `Borrador guardado ${draft.savedAt ? new Date(draft.savedAt).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" }) : ""}${draft.message ? ` · ${draft.message}` : ""}` : draft.state === "error" ? draft.message : "Se guarda solo como borrador al escribir."}</span>
+        {draft.version !== null && <button type="button" className="text-sm text-red-700 underline" onClick={() => void discard()}>Descartar borrador</button>}
+      </div>
     </fieldset>
   </form>;
 }
