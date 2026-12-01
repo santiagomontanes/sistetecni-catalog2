@@ -1,5 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { callAdminAction } from "@/lib/callAdminAction";
+import { listOpenLots } from "@/app/admin/taller/actions";
+import type { OpenLot } from "@/lib/workshop/types";
 import type { WorkshopLocation } from "@/lib/workshop/types";
 import { locationChoices } from "@/lib/workshop/locations";
 import Pick from "@/components/workshop/Pick";
@@ -14,25 +17,32 @@ function Step({ n, title, hint }: { n: number; title: string; hint?: string }) {
 let nextKey = 1;
 interface Part { _k?: number; kind: PartKind; notes?: string; capacityGb?: number | null; generation?: "DDR2" | "DDR3" | "DDR3L" | "DDR4" | "DDR5"; formFactor?: string; technology?: "HDD" | "SSD"; interface?: "SATA" | "NVMe" | "IDE" | "SAS" | "unknown"; connector?: string; voltage?: number | null; current?: number | null; watts?: number | null }
 // Datos del equipo recibido justo antes. Se copian los comunes del lote; lo propio de cada equipo (serial, estado, pruebas, observaciones) queda en blanco.
-export interface ReceptionTemplate { from: string; costCop?: string; locationId?: string; snapshot: Record<string, unknown> }
+export interface ReceptionTemplate { from: string; costCop?: string; lotId?: string; locationId?: string; snapshot: Record<string, unknown> }
 export default function ReceptionForm({ qr, locations, disabled, template, onBlank, onReceive }: { qr: string; locations: WorkshopLocation[]; disabled: boolean; template?: ReceptionTemplate; onBlank?: () => void; onReceive: (payload: Record<string, unknown>) => Promise<void> }) {
   const t = template?.snapshot ?? {};
   const text = (k: string) => (typeof t[k] === "string" ? (t[k] as string) : "");
   const [parts, setParts] = useState<Part[]>(() => (Array.isArray(t.components) ? (t.components as Part[]).filter(p => partKinds.includes(p?.kind)).map(p => ({ ...p, _k: nextKey++ })) : []));
   const [costError, setCostError] = useState('');
+  const [lots, setLots] = useState<OpenLot[]>([]);
+  const [costPending, setCostPending] = useState(false);
+  // Los lotes abiertos se cargan al abrir la recepción; si falla, se puede recibir igual como compra individual.
+  useEffect(() => { let live = true; void callAdminAction(listOpenLots, {}).then(r => { if (live && r.ok) setLots(r.data); }).catch(() => undefined); return () => { live = false; }; }, []);
   const update = (i: number, changes: Partial<Part>) => setParts(v => v.map((p, j) => j === i ? { ...p, ...changes } : p));
   return <form onSubmit={e => {
     e.preventDefault(); const form = new FormData(e.currentTarget); const val = (k: string) => String(form.get(k) ?? "").trim();
-    if (!val("existing") && !/^\d{1,15}$/.test(val("cost"))) { setCostError("Ingrese el costo de adquisición en pesos enteros (0 si fue donación)."); return; }
+    if (!val("existing") && !costPending && !/^\d{1,15}$/.test(val("cost"))) { setCostError("Escriba el costo de adquisición en pesos enteros o marque «Costo pendiente» (0 solo si fue donación)."); return; }
     setCostError("");
-    void onReceive({ qrCode: qr, locationId: val("location"), condition: val("condition"), ...(val("cost") ? { costCop: val("cost") } : {}), ...(val("existing") ? { existingUnitId: val("existing") } : {}),
+    void onReceive({ qrCode: qr, locationId: val("location"), condition: val("condition"), ...(val("lot") ? { lotId: val("lot") } : {}), ...(costPending ? { costPending: true } : val("cost") ? { costCop: val("cost") } : {}), ...(val("existing") ? { existingUnitId: val("existing") } : {}),
       snapshot: { brand: val("brand"), model: val("model"), serial: val("serial"), source: val("source"), physical: val("physical"), screenInches: val("inches") ? Number(val("inches")) : null, screenType: val("screenType"), screenNotes: val("screenNotes"), powersOn: val("powers"), video: val("video"), apparentBattery: val("battery"), chargerReceived: val("charger"), components: parts.map(({ _k, ...part }) => { void _k; return part; }), notes: val("notes") } });
   }} className="space-y-4 rounded-xl border border-border bg-white p-5 shadow-sm">
     <div><h2 className="text-lg font-semibold">Recepción · {qr}</h2><p className="text-sm text-slate-600">Registre lo observado en 4 pasos. Deje vacío lo desconocido. La evidencia original se conserva aunque luego cambie la configuración.</p></div>
     {template && <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm"><span>Datos copiados de <strong>{template.from}</strong>: marca, modelo, procedencia, costo, pantalla, ubicación y piezas. Revíselos; el serial, las pruebas y las observaciones quedan en blanco. Cada pieza recibirá su propio código nuevo.</span>{onBlank && <button type="button" className="rounded-lg border border-primary/40 px-3 py-1.5 font-medium text-primary hover:bg-primary/10" onClick={onBlank}>Empezar en blanco</button>}</div>}
     <fieldset disabled={disabled} className="space-y-4">
       <section className={sectionClass}><Step n={1} title="¿Qué equipo es?" hint="Identificación y procedencia." /><div className="grid gap-3 sm:grid-cols-2">
-      {[['brand','Marca'],['model','Modelo'],['serial','Serial (opcional)'],['source','Procedencia / lote'],['cost','Costo de adquisición COP (obligatorio; 0 si fue donación)'],['existing','STU de unidad ya recibida en Compras (opcional)']].map(([name, label]) => <label key={name} className="text-sm font-medium">{label}<input className={inputClass} name={name} defaultValue={name === 'cost' ? (template?.costCop ?? '') : name === 'brand' || name === 'model' || name === 'source' ? text(name) : ''} inputMode={name === 'cost' ? 'numeric' : undefined} /></label>)}
+            <label className="text-sm font-medium sm:col-span-2">Lote de compra<select name="lot" className={inputClass} defaultValue={template?.lotId ?? ""}><option value="">Compra individual (sin lote)</option>{lots.map(l => <option key={l.id} value={l.id}>{l.lot_number}{l.supplier_name ? ` · ${l.supplier_name}` : ""} · {l.received}/{l.expected} recibidos</option>)}</select><span className="mt-1 block text-xs font-normal text-slate-500">Si la etiqueta se imprimió para un lote, el equipo queda en ese lote aunque no lo elija.</span></label>
+      {[['brand','Marca'],['model','Modelo'],['serial','Serial (opcional)'],['source','Procedencia (opcional)'],['existing','STU de unidad ya recibida en Compras (opcional)']].map(([name, label]) => <label key={name} className="text-sm font-medium">{label}<input className={inputClass} name={name} defaultValue={name === 'brand' || name === 'model' || name === 'source' ? text(name) : ''} /></label>)}
+      <div className="text-sm font-medium"><label>Costo de adquisición COP<input className={inputClass} name="cost" inputMode="numeric" disabled={costPending} defaultValue={template?.costCop ?? ''} placeholder={costPending ? "Pendiente" : "0 solo si fue donación"} /></label>
+        <label className="mt-1 flex items-center gap-2 font-normal"><input type="checkbox" checked={costPending} onChange={e => setCostPending(e.target.checked)} />Costo pendiente (aún no se conoce)</label></div>
       </div></section>
       <section className={sectionClass}><Step n={2} title="¿En qué estado llegó?" hint="Estado físico, pantalla y funcionamiento." /><div className="grid gap-3 sm:grid-cols-2">
       <label className="text-sm font-medium">Estado físico<select name="physical" className={inputClass} defaultValue="unknown"><option value="unknown">Sin comprobar</option><option value="perfect">Perfecto</option><option value="good">Bueno</option><option value="bad">Malo</option></select></label>

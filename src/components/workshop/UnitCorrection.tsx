@@ -23,7 +23,8 @@ export default function UnitCorrection({ unit, installed, snapshot, locations, d
           const fd = new FormData(e.currentTarget);
           const val = (k: string) => String(fd.get(k) ?? "").trim();
           const payload: Record<string, unknown> = { reason: val("reason") };
-          if (val("cost") !== String(unit.acquisition_cost_cop ?? "")) payload.costCop = val("cost");
+          if (fd.get("costPending") === "on") { if (unit.acquisition_cost_cop !== null) payload.costPending = true; }
+          else if (val("cost") !== String(unit.acquisition_cost_cop ?? "")) payload.costCop = val("cost");
           if (val("condition") !== (unit.preliminary_condition ?? "")) payload.condition = val("condition");
           if (val("location") && val("location") !== (unit.location_id ?? "")) payload.locationId = val("location");
           for (const [key, current] of [["brand", text("brand")], ["model", text("model")], ["source", text("source")]] as const) if (val(key) !== current) payload[key] = val(key);
@@ -42,6 +43,7 @@ export default function UnitCorrection({ unit, installed, snapshot, locations, d
       >
         <fieldset disabled={disabled} className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium">Costo de adquisición COP<input name="cost" inputMode="numeric" defaultValue={unit.acquisition_cost_cop ?? ""} className={field} /></label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="costPending" defaultChecked={unit.acquisition_cost_cop === null} />Costo pendiente (aún no se conoce)</label>
           <label className="text-sm font-medium">Clasificación<select name="condition" defaultValue={unit.preliminary_condition ?? ""} className={field}>
             {!unit.preliminary_condition && <option value="">Sin clasificar</option>}
             {Object.entries(conditionLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>

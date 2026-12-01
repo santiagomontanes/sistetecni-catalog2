@@ -5,12 +5,16 @@ import { requireErpPermission } from "@/lib/erpAuth/auth";
 import { buildLabelsPdf } from "@/lib/workshop/labelsPdf";
 
 export type AuctionResult<T> = { ok: true; data: T } | { ok: false; error: string; message: string };
-export interface AuctionLot { id: string; lotNumber: string; supplierName: string | null; purchasedOn: string; machines: number; memories: number; disks: number; totalPriceCop: string; notes: string | null; batchId: string; createdAt: string; labels: { code: string; state: string }[] }
+// Avance y costos del lote: costo nulo = pendiente, 0 = sin costo. diferencia = total + gastos − asignado.
+export interface LotStats { computers: number; components: number; assignedCop: string; pendingCost: number; zeroCost: number; differenceCop: string }
+export interface AuctionLot { id: string; lotNumber: string; supplierName: string | null; purchasedOn: string; machines: number; memories: number; disks: number; totalPriceCop: string; notes: string | null; batchId: string; createdAt: string; labels: { code: string; state: string }[]; extraCostsCop: string; status: "open" | "closed"; receivedOn: string | null; stats: LotStats | null }
 export interface AuctionCreated { lot: AuctionLot; pdfBase64: string }
 
 const messages: Record<string, string> = {
   auction_units_1_to_200: "La suma de computadores, memorias y discos debe estar entre 1 y 200.",
   auction_invalid_request: "Revise los datos del remate: cantidades enteras y precio total en pesos sin decimales.",
+  auction_reason_required: "Escriba el motivo del ajuste (mínimo 3 letras).",
+  auction_lot_missing: "No encontré ese lote. Recargue la página.",
   auction_idempotency_conflict: "Este envío ya se usó con datos diferentes. Recargue la página e inténtelo de nuevo.",
   workshop_disabled: "El taller está desactivado. Un administrador puede activarlo en el taller.",
 };
@@ -49,13 +53,17 @@ export async function createAuctionLot(args: { accessToken: unknown } & z.input<
 export async function listAuctionLots(args: { accessToken: unknown }): Promise<AuctionResult<AuctionLot[]>> {
   try {
     const { client } = await requireErpPermission(args.accessToken, "users.manage");
-    const { data, error } = await client.from("auction_lots").select("id,lot_number,supplier_name,purchased_on,machines,memories,disks,total_price_cop::text,notes,qr_batch_id,created_at").order("created_at", { ascending: false }).limit(50);
+    const { data, error } = await client.from("auction_lots").select("id,lot_number,supplier_name,purchased_on,machines,memories,disks,total_price_cop::text,notes,qr_batch_id,created_at,extra_costs_cop::text,status,received_on").order("created_at", { ascending: false }).limit(50);
     if (error) throw new Error(error.message);
     const rows = data ?? [];
     const batchIds = rows.map(r => r.qr_batch_id as string);
     const labels = batchIds.length ? await client.from("workshop_qr_labels").select("batch_id,code,state").in("batch_id", batchIds).limit(5000) : { data: [], error: null };
     if (labels.error) throw new Error(labels.error.message);
-    return { ok: true, data: rows.map(r => ({ id: r.id, lotNumber: r.lot_number, supplierName: r.supplier_name, purchasedOn: r.purchased_on, machines: r.machines, memories: r.memories, disks: r.disks, totalPriceCop: String(r.total_price_cop), notes: r.notes, batchId: r.qr_batch_id, createdAt: r.created_at,
+    const statsRes = rows.length ? await client.rpc("erp_auction_lot_stats", { p_lot_ids: rows.map(r => r.id as string) }) : { data: [], error: null };
+    if (statsRes.error) throw new Error(statsRes.error.message);
+    const stats = new Map(((statsRes.data ?? []) as { lot_id: string; computers: number; components: number; assigned_cop: string; pending_cost: number; zero_cost: number; difference_cop: string }[])
+      .map(x => [x.lot_id, { computers: x.computers, components: x.components, assignedCop: x.assigned_cop, pendingCost: x.pending_cost, zeroCost: x.zero_cost, differenceCop: x.difference_cop } satisfies LotStats]));
+    return { ok: true, data: rows.map(r => ({ extraCostsCop: String(r.extra_costs_cop ?? "0"), status: r.status === "closed" ? "closed" as const : "open" as const, receivedOn: r.received_on ?? null, stats: stats.get(r.id as string) ?? null, id: r.id, lotNumber: r.lot_number, supplierName: r.supplier_name, purchasedOn: r.purchased_on, machines: r.machines, memories: r.memories, disks: r.disks, totalPriceCop: String(r.total_price_cop), notes: r.notes, batchId: r.qr_batch_id, createdAt: r.created_at,
       labels: (labels.data ?? []).filter(l => l.batch_id === r.qr_batch_id).map(l => ({ code: l.code as string, state: l.state as string })).sort((a, b) => a.code.localeCompare(b.code)) })) };
   } catch (error) { return failure(error); }
 }
@@ -73,5 +81,20 @@ export async function reprintAuctionLot(args: { accessToken: unknown; lotId: str
     if (!codes.length) return { ok: false, error: "NO_LABELS", message: "Este remate no tiene etiquetas." };
     const bytes = await buildLabelsPdf(codes, v.size, `Remate ${lot.data.lot_number} · reimpresión`);
     return { ok: true, data: { pdfBase64: Buffer.from(bytes).toString("base64"), lotNumber: lot.data.lot_number, count: codes.length } };
+  } catch (error) { return failure(error); }
+}
+
+// Ajuste del lote con motivo (cantidad esperada, gastos adicionales, fecha de recepción, cerrar o reabrir). Solo administrador; queda auditado.
+const adjust = z.object({ lotId: z.string().uuid(), requestKey: z.string().uuid(), reason: z.string().trim().min(3).max(1000),
+  machines: z.number().int().min(0).max(200).optional(), extraCostsCop: z.string().regex(/^\d{1,12}$/).optional(),
+  receivedOn: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal("")]).optional(), status: z.enum(["open", "closed"]).optional() });
+export async function updateAuctionLot(args: { accessToken: unknown } & z.input<typeof adjust>): Promise<AuctionResult<{ id: string }>> {
+  try {
+    const { client } = await requireErpPermission(args.accessToken, "users.manage");
+    const { lotId, requestKey, ...rest } = adjust.parse(args);
+    const payload = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+    const { error } = await client.rpc("erp_auction_lot_update", { p_lot: lotId, p_payload: payload, p_key: requestKey });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: { id: lotId } };
   } catch (error) { return failure(error); }
 }

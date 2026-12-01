@@ -7,9 +7,14 @@ import { validateWorkshopCommand } from "@/lib/workshop/validation";
 import { partKinds, labelKindFromCode, labelKindName } from "@/lib/workshop/partKinds";
 import { MAX_CELLS, planSheets, sheetCellFit, sheetGeometry } from "@/lib/workshop/sheetTemplate";
 import { buildLabelsPdf, buildLabelsPdfGroups, buildSheetLabelsPdf, type SheetLabel, CAPTION_MAX, type LabelGroup, LABEL_PRESETS, QR_CM_MAX, QR_CM_MIN, type LabelSpec } from "@/lib/workshop/labelsPdf";
-import type { WorkshopData, WorkshopResult, WorkshopUnit } from "@/lib/workshop/types";
+import type { OpenLot, WorkshopData, WorkshopResult, WorkshopUnit } from "@/lib/workshop/types";
 
 const messages: Record<string, string> = {
+  workshop_lot_mismatch: "Esa etiqueta se imprimió para otro lote. Elija ese lote o use otra etiqueta.",
+  workshop_lot_closed: "El lote está cerrado. Un administrador puede reabrirlo en Lotes y remates.",
+  workshop_lot_missing: "El lote ya no existe. Recargue la página.",
+  workshop_phase_retired: "Bodega ya no es una fase: traslade el equipo a la ubicación «Bodega» y elija otra fase.",
+  workshop_disposition_invalid: "Elija un destino válido.",
   workshop_parts_pending: "Hay piezas con cambio pendiente. Instale el repuesto o anule la anotación antes de dejar el equipo disponible.",
   workshop_review_note_required: "Escriba la anotación de la pieza (mínimo 3 letras).",
   workshop_review_attributes_invalid: "Indique al menos un dato real de la pieza para corregirla.",
@@ -246,5 +251,15 @@ export async function searchWorkshopComponents(input: { accessToken: unknown; qu
     const { data, error } = await client.rpc("erp_workshop_components", { p_query: parsed.query, p_offset: parsed.offset });
     if (error) throw new Error(error.message);
     return { ok: true, data };
+  } catch (error) { return failure(error); }
+}
+
+// Lotes abiertos para la recepción: número, proveedor y avance, sin precios (también para técnicos).
+export async function listOpenLots(input: { accessToken: unknown }): Promise<WorkshopResult<OpenLot[]>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.manage");
+    const { data, error } = await client.rpc("erp_auction_lots_open");
+    if (error) throw new Error(error.message);
+    return { ok: true, data: (data ?? []) as OpenLot[] };
   } catch (error) { return failure(error); }
 }

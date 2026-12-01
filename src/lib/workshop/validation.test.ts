@@ -25,11 +25,18 @@ test("rechaza costo decimal, prueba sin instalación y omisión sin motivo", () 
   assert.throws(() => validateWorkshopCommand("component_move", { ...unit, componentId: unit.unitId, componentVersion: 1, direction: "remove", reason: "Ampliación" }));
 });
 
-test("la recepción exige costo de adquisición salvo al enlazar una unidad existente", () => {
+test("la recepción exige costo o «pendiente» explícito, salvo al enlazar una unidad existente", () => {
   const base = { qrCode: "STU-000001", locationId: "00000000-0000-4000-8000-000000000001", condition: "good", snapshot: { physical: "unknown", screenType: "unknown", powersOn: "unchecked", video: "unchecked", chargerReceived: "unchecked", components: [] } };
   assert.throws(() => validateWorkshopCommand("receive", base));
   assert.ok(validateWorkshopCommand("receive", { ...base, costCop: "0" }));
   assert.ok(validateWorkshopCommand("receive", { ...base, existingUnitId: "STU-000002" }));
+  assert.ok(validateWorkshopCommand("receive", { ...base, costPending: true }));
+  assert.throws(() => validateWorkshopCommand("receive", { ...base, costPending: true, costCop: "5" }));
+  assert.ok(validateWorkshopCommand("receive", { ...base, costCop: "0", lotId: "00000000-0000-4000-8000-000000000009" }));
+  const unit = { unitId: "00000000-0000-4000-8000-000000000001", version: 1 };
+  assert.throws(() => validateWorkshopCommand("phase", { ...unit, phase: "warehouse" }), "Bodega ya no es fase");
+  assert.throws(() => validateWorkshopCommand("disposition", { ...unit, disposition: "parts" }), "destino sin motivo");
+  assert.ok(validateWorkshopCommand("disposition", { ...unit, disposition: "parts", reason: "Se despieza" }));
 });
 test("código por tipo de pieza: el QR de un disco, una memoria o un USB se reconoce y se completa a 4 dígitos", () => {
   assert.equal(parseQr("STUD-0001"), "STUD-0001");

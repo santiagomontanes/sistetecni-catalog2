@@ -22,6 +22,7 @@ import RepairParts from "@/components/workshop/RepairParts";
 import type { PartKind } from "@/lib/workshop/partKinds";
 import { screenInchOptions, screenTypeOptions, ramCapacityOptions, ramGenerationOptions, ramFormatOptions, storageCapacityOptions, storageFormatOptions, chargerVoltageOptions, chargerCurrentOptions, chargerWattsOptions, capacityLabel } from "@/lib/workshop/presets";
 import UnitCorrection from "@/components/workshop/UnitCorrection";
+import UnitDisposition from "@/components/workshop/UnitDisposition";
 
 const field = "w-full rounded-lg border border-border bg-white px-3 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
 const button = "rounded-lg border border-border bg-white px-3 py-2 font-medium shadow-sm hover:bg-surface disabled:opacity-50";
@@ -36,7 +37,7 @@ const PHASES = [
   { id: "4", label: "Fase 4 · Envíos", hint: "Aparte" },
 ] as const;
 type PhaseId = (typeof PHASES)[number]["id"];
-const phaseLabels: Record<string, string> = { reception: "Recepción", diagnosis: "Diagnóstico", technical: "Preparación técnica", aesthetic: "Estética", repair: "En reparación", final_check: "Control final", ready: "Lista para venta", warehouse: "Bodega" };
+const phaseLabels: Record<string, string> = { reception: "Recepción", diagnosis: "Diagnóstico", technical: "Preparación técnica", aesthetic: "Estética", repair: "En reparación", final_check: "Control final", ready: "Lista para venta", warehouse: "Bodega (antigua: elija otra fase)" };
 export default function WorkshopPage() {
   const [data, setData] = useState<WorkshopData | null>(null);
   const [unitId, setUnitId] = useState<string>(); const [search, setSearch] = useState(""); const [offset, setOffset] = useState(0);
@@ -170,7 +171,7 @@ export default function WorkshopPage() {
       const result = await command("receive", payload);
       if (typeof result?.unitId === "string") {
         const snapshot = (payload.snapshot ?? {}) as Record<string, unknown>;
-        const next: ReceptionTemplate = { from: String(result.unitCode ?? qr), ...(payload.costCop ? { costCop: String(payload.costCop) } : {}), ...(payload.locationId ? { locationId: String(payload.locationId) } : {}), snapshot: { brand: snapshot.brand, model: snapshot.model, source: snapshot.source, screenInches: snapshot.screenInches, screenType: snapshot.screenType, screenNotes: snapshot.screenNotes, components: snapshot.components } };
+        const next: ReceptionTemplate = { from: String(result.unitCode ?? qr), ...(payload.costCop ? { costCop: String(payload.costCop) } : {}), ...(payload.lotId ? { lotId: String(payload.lotId) } : {}), ...(payload.locationId ? { locationId: String(payload.locationId) } : {}), snapshot: { brand: snapshot.brand, model: snapshot.model, source: snapshot.source, screenInches: snapshot.screenInches, screenType: snapshot.screenType, screenNotes: snapshot.screenNotes, components: snapshot.components } };
         setLastReception(next); setBlankForm(false);
         try { window.localStorage.setItem("taller:ultima-recepcion", JSON.stringify(next)); } catch { /* opcional */ }
         selectUnit(result.unitId);
@@ -178,13 +179,14 @@ export default function WorkshopPage() {
     }} />}
     {unit && <section className={`space-y-4 ${card}`} key={`${unit.id}:${formEpoch}`}>
       <div className="space-y-2"><div className="flex flex-wrap items-center gap-2"><h2 className="text-xl font-bold">{unitName(unit)}</h2><span className="text-slate-600">{unit.serial_number ?? "Serial desconocido"}</span></div><div className="flex flex-wrap gap-2 text-sm"><span className={`${badge} !bg-primary/10 text-primary`}>{phaseLabels[unit.workshop_phase ?? ""] ?? "Sin fase"}</span><span className={badge}>📍 {locationName(unit.location_id)}</span><span className={badge}>Estado comercial: {unit.status}</span><span className={badge}>Versión {unit.row_version}</span></div><p className="text-sm">RAM actual: {String(unit.spec_overrides.ramGb ?? "Desconocida")} GB</p></div>
+      <UnitDisposition unit={unit} lotNumber={[...(data?.receipts ?? [])].reverse().map(r => r.snapshot.lotNumber).find((n): n is string => typeof n === "string")} disabled={busy || !data?.enabled} onDecide={async payload => { await command("disposition", versioned(payload)); }} />
       <div hidden={phase !== "1"} className="space-y-4">
       <div onChange={e => e.stopPropagation()}><UnitPhotos unitId={unit.id} onSaved={() => void load()} /></div>
       <details className={card}><summary className="cursor-pointer font-semibold">Evidencia original y correcciones de recepción</summary>{data?.receipts.map(r => <div key={r.id} className="my-2 rounded bg-slate-50 p-3"><p>{r.correction_of ? `Corrección: ${r.reason}` : "Instantánea original"} · {new Date(r.created_at).toLocaleString("es-CO")}</p><pre className="overflow-auto text-xs">{JSON.stringify(r.snapshot, null, 2)}</pre></div>)}{unit.asset_kind === "computer" && <UnitCorrection unit={unit} installed={(data?.components ?? []).filter(c => c.installed_in_unit_id === unit.id)} snapshot={data?.receipts.at(-1)?.snapshot as Record<string, unknown> | undefined} locations={locations} disabled={busy || !data?.enabled} onCorrect={async payload => { await command("correct_unit", versioned(payload)); }} />}</details>
       </div>
       <fieldset disabled={busy || !data?.enabled} className="grid gap-4 sm:grid-cols-2">
         <form onSubmit={e => { e.preventDefault(); const fd = new FormData(e.currentTarget); void command("move", versioned({ locationId: fd.get("location"), reason: fd.get("reason") })); }} className="space-y-2"><label>Trasladar a<select name="location" required className={field}>{locationOptions}</select></label><input name="reason" placeholder="Motivo del traslado" minLength={3} required className={field} /><button className={button}>Guardar movimiento</button></form>
-        {unit.asset_kind === "computer" && unit.workshop_phase !== "repair" && <form onSubmit={e => { e.preventDefault(); const phase = new FormData(e.currentTarget).get("phase"); if (phase !== "ready" || window.confirm("Habilitar comercialmente esta unidad con producto y controles completos?")) void command("phase", versioned({ phase })); }} className="space-y-2"><label>Fase de trabajo<select name="phase" defaultValue={unit.workshop_phase ?? "reception"} className={field}>{Object.entries(phaseLabels).filter(([value]) => value !== "repair").map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label><button className={button}>Cambiar fase</button><p className="text-sm text-slate-600">Disponible exige producto y todos los controles obligatorios. Los cambios de hardware exigen repetir controles.</p></form>}
+        {unit.asset_kind === "computer" && unit.workshop_phase !== "repair" && <form onSubmit={e => { e.preventDefault(); const phase = new FormData(e.currentTarget).get("phase"); if (phase !== "ready" || window.confirm("Habilitar comercialmente esta unidad con producto y controles completos?")) void command("phase", versioned({ phase })); }} className="space-y-2"><label>Fase de trabajo<select name="phase" defaultValue={unit.workshop_phase ?? "reception"} className={field}>{Object.entries(phaseLabels).filter(([value]) => value !== "repair" && (value !== "warehouse" || unit.workshop_phase === "warehouse")).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label><button className={button}>Cambiar fase</button><p className="text-sm text-slate-600">Disponible exige producto y todos los controles obligatorios. Los cambios de hardware exigen repetir controles.</p></form>}
       </fieldset>
       <div hidden={phase !== "2"} className="space-y-4">
       {unit.asset_kind === "computer" && <PartsReview installed={(data?.components ?? []).filter(c => c.installed_in_unit_id === unit.id)} reviews={data?.partReviews ?? []} disabled={busy || !data?.enabled}

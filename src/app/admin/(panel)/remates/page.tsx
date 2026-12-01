@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { callAdminAction } from "@/lib/callAdminAction";
 import { createAuctionLot, listAuctionLots, reprintAuctionLot, type AuctionLot } from "@/app/admin/remates/actions";
 import { getErpProfile } from "@/supabase/auth";
+import LotControl from "./LotControl";
 
 const field = "w-full rounded-xl border border-border bg-white px-3 py-2 text-sm text-text";
 const button = "rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
@@ -71,9 +72,10 @@ export default function RematesPage() {
     <section className="space-y-2"><h2 className="text-lg font-semibold">Remates registrados</h2>
       {!lots.length && <p className="text-sm text-muted">Aún no hay remates.</p>}
       {lots.map(l => { const used = l.labels.filter(x => x.state === "assigned").length; const count = l.machines + l.memories + l.disks; return <div key={l.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-white p-4">
-        <div className="text-sm"><p className="font-semibold">{l.lotNumber} · {cop(l.totalPriceCop)}{l.supplierName ? ` · ${l.supplierName}` : ""}</p>
+        <div className="text-sm"><p className="font-semibold">{l.lotNumber} · {cop(l.totalPriceCop)}{l.supplierName ? ` · ${l.supplierName}` : ""}{l.status === "closed" && <span className="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-medium">Cerrado</span>}</p>
           <p className="text-muted">{l.purchasedOn} · {l.machines} computadores, {l.memories} memorias, {l.disks} discos · {l.labels[0]?.code} a {l.labels[l.labels.length - 1]?.code} · {used} de {count} QR ya usados</p>{l.notes && <p className="text-muted">{l.notes}</p>}</div>
-        <button className="rounded-xl border border-border px-3 py-2 text-sm" disabled={busy} onClick={() => void reprint(l)}>Reimprimir QR</button></div>; })}
+        <button className="rounded-xl border border-border px-3 py-2 text-sm" disabled={busy} onClick={() => void reprint(l)}>Reimprimir QR</button>
+        <LotControl lot={l} onSaved={refresh} /></div>; })}
     </section>
   </div>;
 }

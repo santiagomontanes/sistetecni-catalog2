@@ -4,7 +4,10 @@ export interface WorkshopUnit {
   workshop_phase: string | null; preliminary_condition: string | null; location_id: string | null;
   row_version: number; component_condition: string | null; component_attributes: Record<string, unknown>;
   spec_overrides: Record<string, unknown>; status: string; acquisition_cost_cop: number | null;
+  auction_lot_id?: string | null; disposition?: "repair" | "parts" | "as_is" | "scrap" | null;
 }
+// Lote de compra abierto, tal como lo ve quien recibe (sin precios).
+export interface OpenLot { id: string; lot_number: string; supplier_name: string | null; purchased_on: string; expected: number; received: number }
 export interface WorkshopLocation { id: string; code: string; name: string; active: boolean; parent_id: string | null }
 export interface WorkshopExtra { id: string; costNumber: string; description: string; amountCop: number; createdAt: string; reversed: boolean }
 export interface WorkshopPartReview {

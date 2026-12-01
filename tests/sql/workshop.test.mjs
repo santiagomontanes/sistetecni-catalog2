@@ -74,7 +74,9 @@ test("taller: recorrido persistente, concurrencia, reversos, permisos y controle
     });
     await t.test("último componente concurrente y conservación de costos con retiro/reverso", async () => {
       const second = (await command(a, "receive", { qrCode: batch.labels[1].code, locationId: locationA, condition: "bad", snapshot: snapshot([]) })).unitId;
-      assert.equal((await unit(db, second)).workshop_phase, "warehouse");
+      // «Malo» ya no manda a la fase Bodega (decisión 2026-12-01): queda en recepción para decidir su destino. Sin costo = pendiente.
+      assert.equal((await unit(db, second)).workshop_phase, "reception");
+      assert.equal((await unit(db, second)).acquisition_cost_cop, null);
       assert.equal((await unit(db, second)).status, "received");
       const last = (await command(a, "component_receive", { kind: "ram", locationId: locationA, costCop: "7000", componentCondition: "functional", snapshot: { kind: "ram", capacityGb: 2, generation: "DDR3" } })).unitId;
       const partVersion = await version(db, last);
