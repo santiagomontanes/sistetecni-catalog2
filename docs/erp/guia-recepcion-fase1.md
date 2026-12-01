@@ -10,7 +10,7 @@ Pantalla: **Taller → Fase 1 Recepción** (`/admin/taller`).
 5. **Compra por lote**: en *Lotes y remates* registre el lote; sus etiquetas salen listas. Lo que se reciba con esas etiquetas queda en el lote solo.
 
 ## 2. Vincular el celular
-En el computador, «Vincular celular» muestra un código de 5 dígitos. En el celular, abra el taller e ingréselo. Desde ahí, lo que el celular escanea se abre en el computador.
+En el computador abra «Celular y estación» → «Generar código en computador»: aparece un código de 5 dígitos. En el celular (misma cuenta), abra el taller, «Celular y estación», escriba el código y pulse «Vincular este celular». Desde ahí, lo que el celular escanea se abre en el computador.
 
 ## 3. Recibir un computador
 1. Pegue la etiqueta y escanéela. Se abre la recepción (si otra persona la está registrando, aparece su nombre y no deja seguir).
