@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import QRCode from "qrcode";
+import { sheetGeometry, sheetCellFit, placeLabels, type SheetTemplate } from "./sheetTemplate";
 
 // Tamaños predefinidos. «ram»: etiqueta horizontal de 0,8 cm (QR + STU al lado) en hoja carta, para memorias RAM.
 // «piece»: horizontal de 1,2 cm para piezas pequeñas (disco, cargador, batería…). Cualquier otra medida va como LabelSpec.
@@ -105,4 +106,69 @@ export async function buildLabelsPdfGroups(groups: LabelGroup[], title: string):
   }
   footers.forEach(({ page, note }, i) => page.drawText(`${title} · ${note} · ${total} en total · página ${i + 1} de ${footers.length}`, { x: MARGIN, y: 0.5 * CM, size: 7, font: regular, color: rgb(0.4, 0.4, 0.4) }));
   return pdf.save();
+}
+
+// ── Hoja adhesiva (cuadrícula descrita por el operador) ──────────────────────────────────────────────────────────────
+// Todas las etiquetas fluyen seguidas por la cuadrícula; las celdas ya usadas de la primera hoja se saltan. Sin pie de página
+// ni bordes (caerían sobre etiquetas pegables), salvo «guides» para probar la alineación en papel común.
+export interface SheetLabel { code: string; caption?: string }
+export async function buildSheetLabelsPdf(labels: SheetLabel[], template: SheetTemplate, usedFirst: readonly number[], title: string, guides = false): Promise<Uint8Array> {
+  if (!labels.length) throw new Error("labels_empty");
+  const geo = sheetGeometry(template);
+  if (!geo.ok) throw new Error("labels_bad_sheet");
+  const cellFit = sheetCellFit(template);
+  if (!cellFit.ok) throw new Error("labels_cell_too_small");
+  const pdf = await PDFDocument.create();
+  pdf.setTitle(title); pdf.setCreator("SISTETECNI ERP");
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const W = template.paperWcm * CM, H = template.paperHcm * CM;
+  const pages: ReturnType<typeof pdf.addPage>[] = [];
+  const placements = placeLabels(labels.length, geo.perSheet, usedFirst);
+  placements.forEach(({ sheet, cell: index }, i) => {
+    while (pages.length <= sheet) pages.push(pdf.addPage([W, H]));
+    const page = pages[sheet], cell = geo.cells[index];
+    const x = cell.xCm * CM, w = cell.wCm * CM, h = cell.hCm * CM, y = H - cell.yCm * CM - h;
+    if (guides) page.drawRectangle({ x, y, width: w, height: h, borderColor: rgb(0.75, 0.75, 0.75), borderWidth: 0.5, borderDashArray: [3, 3] });
+    const { code } = labels[i]; const caption = cleanCaption(labels[i].caption);
+    const pad = cellFit.padCm * CM, side = cellFit.qrCm * CM;
+    if (cellFit.layout === "strip") {
+      const qx = x + pad, qy = y + (h - side) / 2;
+      drawQr(page, code, qx, qy, side, side < 1.5 * CM ? 1 : QUIET_MODULES);
+      const tx = qx + side + 0.12 * CM, availW = x + w - pad - tx;
+      const fs = Math.min(14, h * 0.32, availW / Math.max(1, bold.widthOfTextAtSize(code, 1)));
+      const cfs = Math.min(fs * 0.85, availW / Math.max(1, regular.widthOfTextAtSize(caption || " ", 1)));
+      const mid = y + h / 2;
+      if (caption && fs + cfs * 1.2 <= h - pad * 2 && cfs >= 4) {
+        page.drawText(code, { x: tx, y: mid + fs * 0.12, size: fs, font: bold, color: rgb(0, 0, 0) });
+        page.drawText(caption, { x: tx, y: mid - cfs * 1.05, size: cfs, font: regular, color: rgb(0, 0, 0) });
+      } else page.drawText(code, { x: tx, y: mid - fs * 0.35, size: fs, font: bold, color: rgb(0, 0, 0) });
+      return;
+    }
+    const textH = cellFit.textCm * CM, qx = x + (w - side) / 2, qy = y + pad + textH;
+    drawQr(page, code, qx, qy, side, side < 1.5 * CM ? 2 : QUIET_MODULES);
+    const availW = w - pad * 2;
+    const fs = Math.min(11, textH * 0.55, availW / Math.max(1, bold.widthOfTextAtSize(code, 1)));
+    page.drawText(code, { x: x + (w - bold.widthOfTextAtSize(code, fs)) / 2, y: y + pad + 0.05 * CM, size: fs, font: bold, color: rgb(0, 0, 0) });
+    if (caption) {
+      const cfs = Math.min(fs * 0.85, availW / Math.max(1, regular.widthOfTextAtSize(caption, 1)));
+      if (textH >= fs + cfs + 0.1 * CM && cfs >= 4) page.drawText(caption, { x: x + (w - regular.widthOfTextAtSize(caption, cfs)) / 2, y: y + pad + 0.05 * CM + fs + 1.5, size: cfs, font: regular, color: rgb(0, 0, 0) });
+    }
+  });
+  return pdf.save();
+}
+
+function drawQr(page: { drawRectangle: (o: Record<string, unknown>) => void }, code: string, qx: number, qy: number, side: number, quiet: number) {
+  const qr = QRCode.create(code, { errorCorrectionLevel: "M" });
+  const n = qr.modules.size, mod = side / (n + quiet * 2);
+  page.drawRectangle({ x: qx, y: qy, width: side, height: side, color: rgb(1, 1, 1) });
+  for (let r = 0; r < n; r++) {
+    let c = 0;
+    while (c < n) {
+      if (!qr.modules.get(r, c)) { c++; continue; }
+      let end = c; while (end < n && qr.modules.get(r, end)) end++;
+      page.drawRectangle({ x: qx + (quiet + c) * mod, y: qy + side - (quiet + r + 1) * mod, width: (end - c) * mod, height: mod, color: rgb(0, 0, 0) });
+      c = end;
+    }
+  }
 }

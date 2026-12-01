@@ -4,8 +4,9 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireErpPermission } from "@/lib/erpAuth/auth";
 import { validateWorkshopCommand } from "@/lib/workshop/validation";
-import { partKinds } from "@/lib/workshop/partKinds";
-import { buildLabelsPdf, buildLabelsPdfGroups, CAPTION_MAX, type LabelGroup, LABEL_PRESETS, QR_CM_MAX, QR_CM_MIN, type LabelSpec } from "@/lib/workshop/labelsPdf";
+import { partKinds, labelKindFromCode, labelKindName } from "@/lib/workshop/partKinds";
+import { MAX_CELLS, planSheets, sheetCellFit, sheetGeometry } from "@/lib/workshop/sheetTemplate";
+import { buildLabelsPdf, buildLabelsPdfGroups, buildSheetLabelsPdf, type SheetLabel, CAPTION_MAX, type LabelGroup, LABEL_PRESETS, QR_CM_MAX, QR_CM_MIN, type LabelSpec } from "@/lib/workshop/labelsPdf";
 import type { WorkshopData, WorkshopResult, WorkshopUnit } from "@/lib/workshop/types";
 
 const messages: Record<string, string> = {
@@ -168,10 +169,23 @@ const jobLine = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("new"), count: z.number().int().min(1).max(200), kind: labelKind.default("computer"), ...labelLook }),
   z.object({ mode: z.literal("reprint"), ...reprintShape, ...labelLook }),
 ]);
-export interface LabelsJobResult { pdfBase64: string; count: number; reserved: number; lines: { label: string; count: number }[] }
-export async function createWorkshopLabelsJobPdf(input: { accessToken: unknown; lines: unknown }): Promise<WorkshopResult<LabelsJobResult>> {
+export interface LabelsJobResult { pdfBase64: string; count: number; reserved: number; sheets?: number; lines: { label: string; count: number }[] }
+// Hoja adhesiva opcional: la cuadrícula la describe el operador y todas las líneas fluyen seguidas, saltando las celdas ya usadas.
+const sheetShape = z.object({
+  template: z.object({ paper: z.enum(["letter", "a4", "custom"]), paperWcm: z.number(), paperHcm: z.number(), rows: z.number().int(), cols: z.number().int(), labelWcm: z.number(), labelHcm: z.number(), marginTopCm: z.number(), marginLeftCm: z.number(), gapXcm: z.number(), gapYcm: z.number() }),
+  used: z.array(z.number().int().min(0).max(MAX_CELLS)).max(MAX_CELLS).default([]),
+  guides: z.boolean().default(false),
+});
+export async function createWorkshopLabelsJobPdf(input: { accessToken: unknown; lines: unknown; sheet?: unknown }): Promise<WorkshopResult<LabelsJobResult>> {
   try {
-    const parsed = z.object({ lines: z.array(jobLine).min(1).max(10) }).parse(input);
+    const parsed = z.object({ lines: z.array(jobLine).min(1).max(10), sheet: sheetShape.optional() }).parse(input);
+    // La hoja se valida antes de reservar números: un error de medidas no debe consumir consecutivos.
+    if (parsed.sheet) {
+      const geo = sheetGeometry(parsed.sheet.template);
+      if (!geo.ok) return { ok: false, error: "labels_bad_sheet", message: geo.message };
+      const fit = sheetCellFit(parsed.sheet.template);
+      if (!fit.ok) return { ok: false, error: "labels_cell_too_small", message: fit.message };
+    }
     const needsReserve = parsed.lines.some(l => l.mode === "new");
     const { client } = await requireErpPermission(input.accessToken, needsReserve ? "users.manage" : "inventory.read");
     if (parsed.lines.reduce((n, l) => n + (l.mode === "new" ? l.count : 0), 0) > 400) return { ok: false, error: "labels_too_many", message: "Máximo 400 etiquetas nuevas por hoja." };
@@ -194,8 +208,19 @@ export async function createWorkshopLabelsJobPdf(input: { accessToken: unknown; 
       summary.push({ label: `${line.mode === "new" ? "Nuevas" : "Reimpresión"} · ${codes[0]} a ${codes[codes.length - 1]}`, count: codes.length });
     }
     const title = `Etiquetas SISTETECNI ${new Date().toLocaleDateString("es-CO", { timeZone: "America/Bogota" })}`;
+    const count = groups.reduce((n, g) => n + g.codes.length, 0);
+    if (parsed.sheet) {
+      // En hoja adhesiva cada etiqueta lleva el tipo de elemento salvo que la línea indique otro texto.
+      const labels: SheetLabel[] = parsed.lines.flatMap((line, i) => groups[i].codes.map(code => {
+        const kind = labelKindFromCode(code);
+        return { code, caption: line.caption?.trim() || (kind ? labelKindName(kind) : undefined) };
+      }));
+      const bytes = await buildSheetLabelsPdf(labels, parsed.sheet.template, parsed.sheet.used, title, parsed.sheet.guides);
+      const plan = planSheets(count, parsed.sheet.template.rows * parsed.sheet.template.cols, parsed.sheet.used);
+      return { ok: true, data: { pdfBase64: Buffer.from(bytes).toString("base64"), count, reserved, sheets: plan.sheets, lines: summary } };
+    }
     const bytes = await buildLabelsPdfGroups(groups, title);
-    return { ok: true, data: { pdfBase64: Buffer.from(bytes).toString("base64"), count: groups.reduce((n, g) => n + g.codes.length, 0), reserved, lines: summary } };
+    return { ok: true, data: { pdfBase64: Buffer.from(bytes).toString("base64"), count, reserved, lines: summary } };
   } catch (error) { return failure(error); }
 }
 export async function listWorkshopLabelBatches(input: { accessToken: unknown }): Promise<WorkshopResult<LabelBatch[]>> {

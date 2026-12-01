@@ -23,3 +23,10 @@ export const labelKinds: readonly LabelKind[] = ["computer", ...partKinds];
 export const labelKindName = (k: LabelKind) => (k === "computer" ? "Equipo" : partKindNames[k]);
 
 export const unitName = (u: { unit_code: string }) => u.unit_code;
+
+// Tipo de etiqueta a partir del código (STU-000123 → equipo, STUM-0001 → RAM…). El guion separa el prefijo, así STUB y STUBT no se confunden.
+export function labelKindFromCode(code: string): LabelKind | null {
+  const prefix = code.split("-")[0];
+  if (prefix === "STU") return "computer";
+  return partKinds.find(k => kindPrefixes[k] === prefix) ?? null;
+}

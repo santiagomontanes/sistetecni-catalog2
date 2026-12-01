@@ -2,11 +2,20 @@
 import { useEffect, useRef, useState } from "react";
 import { callAdminAction } from "@/lib/callAdminAction";
 import { createWorkshopLabelsJobPdf, type LabelsJobResult } from "@/app/admin/taller/actions";
+import SheetPicker, { loadSheetTemplate, type SheetChoice } from "./SheetPicker";
+import { DEFAULT_SHEET } from "@/lib/workshop/sheetTemplate";
 import { sizes, captions, pdfUrl, labelKinds, labelKindName, kindExample, defaultSizeFor, type LabelKind, type LabelSizeId } from "./labelOptions";
 
 const field = "rounded border px-3 py-2";
 const button = "rounded border px-3 py-2 disabled:opacity-50";
 interface Line { id: number; mode: "new" | "reprint"; kind: LabelKind; count: number; codes: string; from: string; to: string; size: LabelSizeId; caption: string; layout: "square" | "strip"; qrCm: number }
+// Cuántas etiquetas aporta una línea (las reimpresiones se estiman con lo escrito; el servidor confirma).
+function lineCount(l: Line): number {
+  if (l.mode === "new") return l.count;
+  const listed = l.codes.split(/[\s,;]+/).filter(Boolean).length;
+  const from = Number(l.from), to = Number(l.to);
+  return listed + (l.from && l.to && to >= from ? Math.min(200, to - from + 1) : 0);
+}
 const blank = (id: number, over: Partial<Line> = {}): Line => ({ id, mode: "new", kind: "computer", count: 10, codes: "", from: "", to: "", size: "medium", caption: "", layout: "square", qrCm: 4, ...over });
 
 // Una sola hoja de trabajo: varias líneas (p. ej. 10 QR de equipos, 10 de memorias y 10 reimpresos) en un único PDF.
@@ -18,6 +27,11 @@ export default function LabelsJob({ enabled, isAdmin, onDone }: { enabled: boole
   const frame = useRef<HTMLIFrameElement>(null); const current = useRef<string | undefined>(undefined);
   useEffect(() => () => { if (current.current) URL.revokeObjectURL(current.current); }, []);
   const update = (id: number, over: Partial<Line>) => setLines(ls => ls.map(l => l.id === id ? { ...l, ...over } : l));
+  const [format, setFormat] = useState<"size" | "sheet">("size");
+  const [sheet, setSheet] = useState<SheetChoice>({ template: DEFAULT_SHEET, used: [], guides: false });
+  useEffect(() => { setSheet(s => ({ ...s, template: loadSheetTemplate() })); }, []);
+  const move = (id: number, d: -1 | 1) => setLines(ls => { const i = ls.findIndex(l => l.id === id), j = i + d; if (j < 0 || j >= ls.length) return ls; const c = [...ls]; [c[i], c[j]] = [c[j], c[i]]; return c; });
+  const total = lines.reduce((n, l) => n + lineCount(l), 0);
   const reserves = lines.some(l => l.mode === "new");
   const planned = lines.reduce((n, l) => n + (l.mode === "new" ? l.count : 0), 0);
 
@@ -29,7 +43,7 @@ export default function LabelsJob({ enabled, isAdmin, onDone }: { enabled: boole
         return l.mode === "new" ? { mode: "new" as const, kind: l.kind, count: l.count, ...look }
           : { mode: "reprint" as const, codes: l.codes, ...(l.from ? { from: Number(l.from) } : {}), ...(l.to ? { to: Number(l.to) } : {}), ...look };
       });
-      const result = await callAdminAction(createWorkshopLabelsJobPdf, { lines: payload });
+      const result = await callAdminAction(createWorkshopLabelsJobPdf, { lines: payload, ...(format === "sheet" ? { sheet } : {}) });
       if (!result.ok) { setError(result.message); return; }
       if (current.current) URL.revokeObjectURL(current.current);
       const url = pdfUrl(result.data.pdfBase64); current.current = url;
@@ -40,8 +54,12 @@ export default function LabelsJob({ enabled, isAdmin, onDone }: { enabled: boole
 
   return <div className="space-y-3 rounded border border-primary/40 bg-slate-50 p-3">
     <div><h3 className="font-semibold">Hoja combinada: varios tipos en un solo PDF</h3>
-      <p className="text-sm text-slate-600">Agregue una línea por cada tipo: por ejemplo 10 QR nuevos de equipos, 10 nuevos de memorias RAM y 10 reimpresiones. Cada línea usa su propio tamaño y empieza en una hoja nueva. Los números «nuevos» se reservan al generar.</p></div>
-    {lines.map((l, i) => <fieldset key={l.id} className="flex flex-wrap items-end gap-3 rounded border bg-white p-3"><legend className="px-1 text-xs font-medium text-slate-500">Línea {i + 1}</legend>
+      <p className="text-sm text-slate-600">Agregue una línea por cada tipo: por ejemplo 10 QR nuevos de equipos, 10 nuevos de memorias RAM y 10 reimpresiones. Los números «nuevos» se reservan solo al generar; la vista previa no consume números.</p></div>
+    <fieldset className="flex flex-wrap gap-4 text-sm"><legend className="sr-only">Formato de impresión</legend>
+      <label className="flex items-center gap-2"><input type="radio" name="formato-etiquetas" checked={format === "size"} onChange={() => setFormat("size")} />Por tamaño de QR (cada línea en hoja nueva)</label>
+      <label className="flex items-center gap-2"><input type="radio" name="formato-etiquetas" checked={format === "sheet"} onChange={() => setFormat("sheet")} />Hoja adhesiva (todo seguido, aprovecha hojas empezadas)</label>
+    </fieldset>
+    {lines.map((l, i) => <fieldset key={l.id} className="flex flex-wrap items-end gap-3 rounded border bg-white p-3"><legend className="px-1 text-xs font-medium text-slate-500">Línea {i + 1} · {lineCount(l)} etiquetas</legend>
       <label className="text-sm">Qué imprimir<select aria-label={`Qué imprimir, línea ${i + 1}`} value={l.mode} onChange={e => update(l.id, { mode: e.target.value as Line["mode"] })} className={`${field} block`}><option value="new">QR nuevos (reserva números)</option><option value="reprint">Reimprimir QR anteriores</option></select></label>
       {l.mode === "new"
         ? <><label className="text-sm">Tipo<select aria-label={`Tipo, línea ${i + 1}`} value={l.kind} onChange={e => { const k = e.target.value as LabelKind; update(l.id, { kind: k, size: defaultSizeFor(k) }); }} className={`${field} block`}>{labelKinds.map(k => <option key={k} value={k}>{labelKindName(k)} · {kindExample(k)}</option>)}</select></label>
@@ -50,13 +68,15 @@ export default function LabelsJob({ enabled, isAdmin, onDone }: { enabled: boole
           <label className="text-sm">STU (varios, con espacio o coma)<textarea aria-label={`STU de la hoja, línea ${i + 1}`} rows={2} value={l.codes} onChange={e => update(l.id, { codes: e.target.value })} placeholder="STU-000225, 27" className={`${field} block w-56`} /></label>
           <label className="text-sm">o rango: desde<input aria-label={`Rango desde, línea ${i + 1}`} inputMode="numeric" value={l.from} onChange={e => update(l.id, { from: e.target.value.replace(/\D/g, "") })} placeholder="225" className={`${field} block w-24`} /></label>
           <label className="text-sm">hasta<input aria-label={`Rango hasta, línea ${i + 1}`} inputMode="numeric" value={l.to} onChange={e => update(l.id, { to: e.target.value.replace(/\D/g, "") })} placeholder="234" className={`${field} block w-24`} /></label></>}
-      <label className="text-sm">Tamaño<select aria-label={`Tamaño, línea ${i + 1}`} value={l.size} onChange={e => update(l.id, { size: e.target.value as LabelSizeId })} className={`${field} block`}>{sizes.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+      {format === "size" && <label className="text-sm">Tamaño<select aria-label={`Tamaño, línea ${i + 1}`} value={l.size} onChange={e => update(l.id, { size: e.target.value as LabelSizeId })} className={`${field} block`}>{sizes.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>}
       <label className="text-sm">Texto (opcional)<input aria-label={`Texto, línea ${i + 1}`} list="etiqueta-textos-job" maxLength={24} value={l.caption} onChange={e => update(l.id, { caption: e.target.value })} className={`${field} block w-40`} /></label>
-      {l.size === "custom" && <>
+      {format === "size" && l.size === "custom" && <>
         <label className="text-sm">Disposición<select value={l.layout} onChange={e => update(l.id, { layout: e.target.value as Line["layout"] })} className={`${field} block`}><option value="square">Cuadrada</option><option value="strip">Horizontal</option></select></label>
         <label className="text-sm">QR (cm)<input type="number" min={0.6} max={8} step={0.1} value={l.qrCm} onChange={e => update(l.id, { qrCm: Number(e.target.value) })} className={`${field} block w-24`} /></label></>}
+      {lines.length > 1 && <span className="flex gap-1"><button type="button" aria-label={`Subir línea ${i + 1}`} disabled={i === 0} className="rounded border px-2 py-1 text-sm disabled:opacity-30" onClick={() => move(l.id, -1)}>↑</button><button type="button" aria-label={`Bajar línea ${i + 1}`} disabled={i === lines.length - 1} className="rounded border px-2 py-1 text-sm disabled:opacity-30" onClick={() => move(l.id, 1)}>↓</button></span>}
       {lines.length > 1 && <button type="button" className="text-sm underline" onClick={() => setLines(ls => ls.filter(x => x.id !== l.id))}>Quitar línea</button>}
     </fieldset>)}
+    {format === "sheet" && <SheetPicker value={sheet} onChange={setSheet} labels={total} />}
     <datalist id="etiqueta-textos-job">{captions.map(c => <option key={c} value={c} />)}</datalist>
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" disabled={lines.length >= 10} className={button} onClick={() => setLines(ls => [...ls, blank(next.current++)])}>Agregar línea</button>
@@ -65,7 +85,8 @@ export default function LabelsJob({ enabled, isAdmin, onDone }: { enabled: boole
     </div>
     {error && <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {pdf && <div className="space-y-2">
-      <p className="text-sm"><strong>{pdf.info.count} etiquetas en total</strong>{pdf.info.reserved ? ` · ${pdf.info.reserved} números nuevos reservados` : ""}.</p>
+      <p className="text-sm"><strong>{pdf.info.count} etiquetas en total</strong>{pdf.info.sheets ? ` en ${pdf.info.sheets} ${pdf.info.sheets === 1 ? "hoja" : "hojas"}` : ""}{pdf.info.reserved ? ` · ${pdf.info.reserved} números nuevos reservados` : ""}.</p>
+      {format === "sheet" && <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">Al imprimir elija <strong>tamaño real / escala 100 %</strong> (no «ajustar a la página»); si no, las etiquetas se corren de la cuadrícula. Pruebe primero en papel común con «bordes guía».</p>}
       <ul className="list-disc pl-5 text-sm text-slate-700">{pdf.info.lines.map((x, i) => <li key={i}>{x.count} · {x.label}</li>)}</ul>
       <div className="flex flex-wrap gap-2">
         <button className={button} onClick={() => frame.current?.contentWindow?.print()}>Imprimir</button>
