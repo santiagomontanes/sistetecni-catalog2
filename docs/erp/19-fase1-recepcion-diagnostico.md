@@ -50,22 +50,68 @@ Leyenda: ✅ existe y funciona · 🛠 existe, requiere cambios · ◐ parcial �
 | Pruebas | ✅ | `tests/sql/workshop.test.mjs` (PostgreSQL real), `tests/e2e/workshop.spec.ts`, unitarias |
 | Puertas viejas de ingreso | ⚠ | código ya usa solo Taller; la BD aún acepta `erp_receive_product_unit` (ver doc 18, paso 5) |
 
-## 2. Plan de intervención (incremental, una migración aditiva por paso)
+## 2. Decisiones del dueño (2026-12-01)
 
-Cada paso: migración aditiva → prueba SQL que intenta romper la regla → interfaz → prueba unitaria/E2E → commit.
+- Costo al recibir: se permite **«pendiente»** de forma explícita (nulo ≠ 0; 0 = donación). Revierte la obligatoriedad de 5e756d7.
+- **«Malo» ya no manda a la fase Bodega**: queda en recepción con aviso «defina destino». Bodega es una ubicación.
+- Orden de trabajo: etiquetas → lotes → recepción → borradores → ubicaciones → panel → documentación.
 
-1. **Etiquetas**: hoja mixta continua (sin hoja nueva por tipo cuando el tamaño coincide), celdas ya usadas seleccionables, márgenes y separación configurables, QR de ubicaciones (`LOC`).
-2. **Lote enlazado**: `product_units.auction_lot_id` (nullable); recibir «dentro del lote», cantidad recibida/pendiente, total del lote vs. costos asignados y diferencia; corrección de cantidad esperada con motivo.
-3. **Recepción ampliada**: paso Procesador (listas dependientes desde un catálogo administrable), diagnóstico básico estructurado (prende, pantalla, fallas, trabajos pendientes, skin), batería sí/no/pendiente, por pieza: instalación (extraíble/soldada/integrada/pendiente), estado funcional y acción conservar/retirar (retiro con QR de pieza y ubicación propia, transaccional en el mismo comando).
-4. **Borradores**: tabla `workshop_reception_drafts` (autoguardado, reserva del QR con dueño y vencimiento, cancelar libera la reserva conservando el evento).
-5. **Ubicaciones por escaneo** y vista «qué hay en esta ubicación».
-6. **Panel FASE 1** con indicadores reales y filtros, consultas agregadas indexadas.
-7. **Documentación y guía operativa** para recepción.
+## 3. Qué se hizo (commits en `fix/entrada-unica-taller`)
 
-Fuera de alcance (según el encargo): diagnóstico avanzado, estaciones de reparación/limpieza/skin/ensamble, publicación automática, facturación.
+| Paso | Commit | Migración | Qué cambia |
+|---|---|---|---|
+| 1 Etiquetas | `c465b4c` | — | Hoja adhesiva configurable (papel, filas, columnas, medida, márgenes, separación, 4 hojas comerciales). Todas las líneas fluyen seguidas, se marcan celdas ya usadas, calcula hojas y sobrantes, tipo de elemento en cada etiqueta. La plantilla se valida **antes** de reservar números. |
+| 2 Lotes y destino | `dda5512` | `20261201010000_fase1_lotes_destino` | `product_units.auction_lot_id` (la etiqueta del lote enlaza sola), estado abierto/cerrado, gastos, fecha de recepción, ajustes con motivo en `auction_lot_events`; resumen asignado/pendiente/diferencia; costo pendiente; `disposition` con motivo; Bodega deja de ser fase. |
+| 3 Recepción ampliada | `1bdda1b` | `20261201020000_fase1_recepcion_ampliada` | Catálogo de procesadores (`workshop_cpu_catalog`), diagnóstico básico, skin, trabajos pendientes, batería sí/no/pendiente, y por pieza: instalación, estado y **conservar/retirar** en la misma transacción. Aviso de serial repetido. Resumen antes de confirmar. |
+| 4 Borradores | `062cc30` | `20261201030000_fase1_borradores` | `workshop_reception_drafts`: autoguardado, reserva de la etiqueta (vence a las 8 h sin actividad), cancelar con motivo, pieza retirada confirmada durante el borrador y enlazada al cerrar. |
+| 5 Ubicaciones | `56b54f4` | `20261201040000_fase1_ubicaciones` | QR de ubicación `UBI:CÓDIGO`, escanear para ver contenido o mover el equipo abierto (origen → destino), pendientes de ubicación, etiquetas de ubicaciones. |
+| 6 Panel | `cb5052c` | `20261201050000_fase1_panel` | Indicadores reales con filtros (fecha, usuario, lote, ubicación, marca, estado). |
 
-## 3. Conflictos con decisiones ya tomadas (requieren al dueño)
+### Funcionalidad reutilizada (no se creó nada paralelo)
+`product_units` (identidad de equipos y piezas), `workshop_qr_labels` y prefijos `STU`/`STUM`/`STUD`… (sin cambios), `erp_workshop_command` (idempotencia, `row_version`), `workshop_receipts` (configuración inicial inmutable), `workshop_events` / `inventory_movements` / `audit_events` (historial), `workshop_locations` (jerarquía), `auction_lots` (lote de compra), vínculo celular–estación existente (reenvía también lecturas `UBI:`), fotos de la ficha, `cost_entries`.
 
-- **Costo al recibir**: el encargo pide permitir «costo pendiente/desconocido»; hoy es obligatorio (commit 5e756d7).
-- **«Malo → bodega»**: el doc 18 propone que Malo no mande a bodega; sigue pendiente de aprobación.
-- **Reparto del costo del lote**: el encargo dice no imponer reparto equitativo; el doc 18 deja abierto el reparto al despiezar.
+### Entidades y relaciones nuevas
+- `product_units.auction_lot_id → auction_lots`, `product_units.disposition`.
+- `auction_lots.status / extra_costs_cop / received_on`; `auction_lot_events` (append-only).
+- `workshop_cpu_catalog` (familias con generaciones; modelos).
+- `workshop_reception_drafts → workshop_qr_labels, profiles, product_units`.
+- Piezas retiradas: `component_attributes.fromReceptionQr` (si se registraron en borrador) y evento `reception_removal` con `fromComputerId` (origen).
+- La evidencia inicial guarda `componentCodes` (código de cada pieza en orden) y `removedAtReception`.
+
+### Cómo funciona el QR
+El QR contiene solo el código (sin URL ni datos personales). Equipo `STU-000123`; piezas con su prefijo (`STUM-0001` RAM, `STUD` disco, `STUB` batería, `STUC` cargador…); ubicación `UBI:CÓDIGO`. Generar reserva números (solo administrador); la vista previa y la reimpresión no consumen números. Estados: libre → (borrador: reservada) → asignada; anulada no se reutiliza. Escanear libre abre recepción; asignada abre la ficha; de otro tipo se rechaza; reservada por otra persona se bloquea.
+
+### Configuración inicial y actual
+Inicial = `workshop_receipts` (inmutable; correcciones como versión nueva con motivo). Actual = piezas con `installed_in_unit_id` del equipo + configuración verificada de Revisión. La RAM actual (`spec_overrides.ramGb`) cuenta solo lo instalado: 0 si llegó sin RAM o se retiró toda, vacío si falta identificar alguna.
+
+## 4. Pruebas y resultados reales
+
+| Tipo | Resultado |
+|---|---|
+| SQL sobre PostgreSQL 17 local real (`node --test tests/sql/*.test.mjs`) | **43/43 aprobadas** (16 previas + 27 nuevas en `fase1-*.test.mjs`) |
+| Unitarias (`src/lib/workshop/*.test.ts`) | **20/20 aprobadas** |
+| QR escaneables | 20/20 QR (5 tipos × 4 hojas comerciales) decodificados con jsQR desde el PDF rasterizado a 300 dpi |
+| `tsc --noEmit`, `next lint`, `next build` | Aprobados |
+| E2E con navegador (`tests/e2e/workshop.spec.ts`) | **No ejecutado**: los contenedores locales de Supabase (auth, storage, realtime) estaban reiniciándose en bucle. Los selectores que usa se conservaron. |
+| Cámara, celular e impresora físicos | **No probados** (requiere el hardware del local). |
+
+Cobertura frente a las 50 pruebas del encargo. **Automatizadas:** prefijos por tipo, QR asignado una sola vez ante dos sesiones, rechazo de etiqueta de otro tipo y ya usada, reimpresión sin números nuevos (previas); hoja mixta de 5 tipos, reuso de hoja empezada, medidas físicas del PDF; borrador cancelado, guardado/recuperado, vencido; lote con marcas distintas, continuación, costos distintos/pendientes y diferencia; equipo que no prende, datos desconocidos; 2 RAM conservar/retirar, soldada + extraíble, todas conservadas, sin batería, varios discos, pieza defectuosa y pendiente de prueba no instalable, origen de cada pieza; configuración inicial vs actual; ubicación manual y por escaneo, historial, contenido, heredada e independiente; doble envío; fallo que revierte todo; permisos; recepción con pendientes. **No automatizadas aún:** generación literal de 50 códigos (se prueba el mecanismo con lotes pequeños), asociación/creación comercial durante la recepción (no implementada aquí), celular–computador y fotos (E2E y hardware pendientes).
+
+## 5. Compatibilidad
+- Ninguna tabla se reemplaza ni se borran datos; todo es aditivo. Las unidades viejas en fase `warehouse` se conservan y se muestran como «Bodega (antigua)».
+- Las piezas siguen sin poder ser comerciales; recibir no cambia stock público ni publica nada; el producto comercial sigue siendo opcional.
+- Prueba antigua ajustada: «Malo» ahora queda en recepción (decisión del dueño).
+
+## 6. Riesgos, límites y pendientes reales
+- **Migraciones no aplicadas a producción.** Orden: `20261201010000` → `…020000` → `…030000` → `…040000` → `…050000`, con respaldo y `NOTIFY pgrst`. Cada una redefine `erp_workshop_command` sobre la anterior; aplicar en orden.
+- Fotos: se agregan desde la ficha después de confirmar (no dentro del borrador). Nunca son obligatorias.
+- Asociación comercial dentro del formulario de recepción: no se añadió; se hace en Fase 3 como antes («Sin producto» se muestra en el panel).
+- La sincronización celular→computador sigue siendo por sondeo (infraestructura existente); no se agregó Realtime.
+- Reparto de costo del lote: no se reparte automáticamente; el panel del lote muestra la diferencia y una referencia por partes iguales. La regla contable definitiva sigue **sin decidir** (ver doc 18 §5).
+- Catálogo de CPU: solo familias públicas; los modelos los agrega el administrador.
+- La copia de datos del equipo anterior (decisión previa del dueño) sigue siendo automática y revisable con «Empezar en blanco»; el encargo pedía acción explícita.
+
+## 7. Preparación para la FASE 2
+Destino (`disposition`) y fases separadas permiten enrutar a reparación, despiece o venta tal cual; `pendingWork` de la recepción y piezas `untested` alimentan la Revisión; la matriz de transiciones de fase (doc 18 §3) y el reparto de costos al despiezar (doc 18 §5) quedan como siguientes pasos.
+
+Guía para empleados: [guia-recepcion-fase1.md](guia-recepcion-fase1.md).

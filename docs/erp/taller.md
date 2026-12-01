@@ -84,3 +84,7 @@ Con el vínculo activo (código de 5 dígitos), todo lo que el **celular** lee c
 ## Inspección → Recepción
 
 En Inventario, una unidad en **Inspección** tiene la acción «Volver a recepción» (estado Recibido). Es la única transición nueva de la matriz (`20261101010000_inspection_back_to_received.sql`); queda registrada como ajuste en los movimientos de inventario.
+
+## FASE 1 rediseñada (2026-12-01)
+
+Recepción guiada, lotes enlazados, borradores con reserva de etiqueta, ubicaciones por QR y panel de recepción. Detalle técnico, migraciones `20261201010000`…`20261201050000`, pruebas y pendientes en [19-fase1-recepcion-diagnostico.md](19-fase1-recepcion-diagnostico.md); guía para empleados en [guia-recepcion-fase1.md](guia-recepcion-fase1.md). La fase `warehouse` ya no se asigna (Bodega es una ubicación) y «Malo» queda en recepción hasta definir su destino.
