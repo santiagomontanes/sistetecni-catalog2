@@ -1,7 +1,9 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { WorkshopLocation } from "@/lib/workshop/types";
 import { findLocation, locationChoices, planLocation, SEPARATOR } from "@/lib/workshop/locations";
+import { getErpProfile } from "@/supabase/auth";
+import LocationRules from "./LocationRules";
 
 const field = "w-full rounded border px-3 py-2";
 const button = "rounded border px-3 py-2 disabled:opacity-50";
@@ -15,8 +17,10 @@ function ordered(locations: WorkshopLocation[]) {
   return out;
 }
 
-export default function LocationsPanel({ locations, disabled, command }: { locations: WorkshopLocation[]; disabled: boolean; command: (action: string, payload: Record<string, unknown>) => Promise<unknown> }) {
+export default function LocationsPanel({ locations, disabled, command, onReload }: { locations: WorkshopLocation[]; disabled: boolean; command: (action: string, payload: Record<string, unknown>) => Promise<unknown>; onReload: () => void }) {
   const [base, setBase] = useState(""); const [sub, setSub] = useState("");
+  const [isAdmin, setAdmin] = useState(false);
+  useEffect(() => { void getErpProfile().then(p => setAdmin(p?.role === "admin")).catch(() => undefined); }, []);
   const plan = useMemo(() => planLocation(locations, base, sub), [locations, base, sub]);
   const existingBase = findLocation(locations, base);
   const baseOptions = useMemo(() => locationChoices(locations), [locations]);
@@ -59,7 +63,8 @@ export default function LocationsPanel({ locations, disabled, command }: { locat
     {locations.length > 0 && <ul className="divide-y text-sm">
       {ordered(locations).map(({ location: l, depth }) => <li key={l.id} className="flex items-center justify-between gap-2 py-1.5" style={{ paddingLeft: depth * 20 }}>
         <span className={l.active ? "" : "text-slate-400 line-through"}>{depth > 0 && "↳ "}<strong>{l.name}</strong>{!l.active && " · inactiva"}</span>
-        <button disabled={disabled} className="underline disabled:opacity-50" onClick={() => void command("location", { id: l.id, active: !l.active })}>{l.active ? "Desactivar" : "Activar"}</button></li>)}
+        <span className="flex flex-wrap items-center gap-3">{isAdmin && <LocationRules location={l} onSaved={onReload} />}
+        <button disabled={disabled} className="underline disabled:opacity-50" onClick={() => void command("location", { id: l.id, active: !l.active })}>{l.active ? "Desactivar" : "Activar"}</button></span></li>)}
     </ul>}
     <p className="text-xs text-slate-500">Desactivar oculta el lugar de las listas pero conserva el historial; las ubicaciones no se borran.</p>
   </section>;

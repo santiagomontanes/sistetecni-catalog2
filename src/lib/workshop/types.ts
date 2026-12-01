@@ -8,7 +8,14 @@ export interface WorkshopUnit {
 }
 // Lote de compra abierto, tal como lo ve quien recibe (sin precios).
 export interface OpenLot { id: string; lot_number: string; supplier_name: string | null; purchased_on: string; expected: number; received: number }
-export interface WorkshopLocation { id: string; code: string; name: string; active: boolean; parent_id: string | null }
+// allowed_kinds nulo = la ubicación acepta cualquier cosa (como siempre); si tiene lista, solo esos tipos al colocar algo ahí.
+export interface WorkshopLocation { id: string; code: string; name: string; active: boolean; parent_id: string | null; allowed_kinds?: string[] | null }
+export const locationAllows = (l: Pick<WorkshopLocation, "allowed_kinds"> | undefined, kind: string) => !l?.allowed_kinds || l.allowed_kinds.includes(kind);
+export interface UnitCosts {
+  unitId: string; assetKind: string; historicCop: string | null; allocatedCop: string | null; transferredOutCop?: string | null; residualCop?: string | null;
+  recovered?: { id: string; unitCode: string; kind: string; installed: boolean; allocatedCop: string | null; eligible: boolean }[];
+  ledger: { id: string; kind: "allocation" | "reversal"; sourceId: string; targetId: string; sourceCode: string; targetCode: string; amountCop: string; residualBefore: string; residualAfter: string; reason: string; createdAt: string; actor: string; reversed: boolean }[];
+}
 export interface WorkshopExtra { id: string; costNumber: string; description: string; amountCop: number; createdAt: string; reversed: boolean }
 export interface WorkshopPartReview {
   id: string; target: string; kind: WorkshopUnit["asset_kind"]; componentId: string | null; verdict: "confirmed" | "corrected" | "replace" | "replaced";
@@ -22,7 +29,7 @@ export interface WorkshopData {
   definitions: { code: string; label: string; active: boolean; required: boolean }[];
   checks: { code: string; result: string; note: string | null; created_at: string }[];
   receipts: { id: string; snapshot: Record<string, unknown>; reason: string | null; correction_of: string | null; created_at: string }[];
-  events: { id: string; event_type: string; reason: string | null; created_at: string; before_data: Record<string, unknown>; after_data: Record<string, unknown> }[];
+  events: { id: string; event_type: string; reason: string | null; created_at: string; station?: string | null; session_id?: string | null; before_data: Record<string, unknown>; after_data: Record<string, unknown> }[];
   software: { id: string; name: string; edition: string | null; version: string | null; installed: boolean; tested: boolean; created_at: string }[];
   usb: { id: string; code: string; content: string; version: string | null; boot_modes: string[]; location_id: string | null; active: boolean }[];
   qr: { code: string; state: "free" | "assigned" | "void"; unit_id: string | null; kind?: string } | null;

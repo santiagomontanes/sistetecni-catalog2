@@ -17,7 +17,7 @@ const small = "rounded-lg border border-border bg-white p-2";
 const fixed = (p: Part) => p.installation === "soldered" || p.installation === "integrated";
 
 // Una pieza física. «Conservar» es lo predeterminado: registrarla no la retira. Retirar pide (opcional) la etiqueta impresa y su ubicación.
-export function PartRow({ part, index, locations, onChange, onRemoveRow, onRegister }: { part: Part; index: number; locations: { id: string; path: string }[]; onChange: (c: Partial<Part>) => void; onRemoveRow: () => void; onRegister?: () => void }) {
+export function PartRow({ part, index, locations, onChange, onRemoveRow, onRegister }: { part: Part; index: number; locations: { id: string; path: string; allowed?: string[] | null }[]; onChange: (c: Partial<Part>) => void; onRemoveRow: () => void; onRegister?: () => void }) {
   const removing = part.action === "remove";
   if (part.componentId) return <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm">
     <span className="rounded-full bg-emerald-600/10 px-2.5 py-0.5 font-semibold text-emerald-800">{partKindNames[part.kind]} #{index + 1}</span>
@@ -62,7 +62,7 @@ export function PartRow({ part, index, locations, onChange, onRemoveRow, onRegis
     {removing && <div className="flex flex-wrap items-end gap-2 text-sm">
       <label>Etiqueta QR de la pieza (opcional)<input aria-label="Etiqueta de la pieza retirada" className={`block w-44 ${small}`} placeholder="Escanee o escriba" defaultValue={part.qrCode ?? ""} onBlur={e => { const code = e.target.value.trim() ? parseQr(e.target.value) : null; e.target.value = code ?? e.target.value; onChange({ qrCode: code ?? undefined }); }} /></label>
       <label>Dónde queda<select aria-label="Ubicación de la pieza retirada" className={`block ${small}`} value={part.locationId ?? ""} onChange={e => onChange({ locationId: e.target.value || undefined })}>
-        <option value="">Ubicación pendiente</option>{locations.map(l => <option key={l.id} value={l.id}>{l.path}</option>)}</select></label>
+        <option value="">Ubicación pendiente</option>{locations.filter(l => !l.allowed || l.allowed.includes(part.kind)).map(l => <option key={l.id} value={l.id}>{l.path}</option>)}</select></label>
       {onRegister && <button type="button" className="rounded-lg border border-amber-500 bg-white px-3 py-2 font-medium text-amber-900 hover:bg-amber-100" onClick={onRegister}>Ya la saqué: registrar ahora</button>}
       <span className="text-xs text-slate-600">Sin etiqueta se le asigna un código nuevo de su tipo. Queda «{partConditionOptions.find(o => o.value === (part.condition ?? "untested"))?.label}» y solo se instala en otro equipo si funciona.</span>
     </div>}

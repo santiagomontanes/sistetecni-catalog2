@@ -1,0 +1,145 @@
+import { test, expect, type Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import sharp from "sharp";
+import { PDFDocument } from "pdf-lib";
+// Fixture ESM exclusivamente local, sin credenciales ni entornos remotos.
+import { appUrl, baseUrl, anonKey, serviceKey, testPassword } from "../../scripts/operational/browser-env.mjs";
+
+// Ajustes finales de la FASE 1 en navegador real: soportes del lote, compresión de fotos, estación en el historial,
+// restricciones de ubicación y costos de despiece.
+const email = `ajustes-${randomUUID()}@local.invalid`;
+let token: string;
+const run = randomUUID().slice(0, 6).toUpperCase();
+async function json(path: string, method: string, body?: unknown, access = serviceKey) {
+  const r = await fetch(`${baseUrl}${path}`, { method, headers: { apikey: anonKey, Authorization: `Bearer ${access}`, "Content-Type": "application/json", Prefer: "return=representation" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await r.json(); if (!r.ok) throw new Error(`HTTP ${r.status}: ${JSON.stringify(data)}`); return data;
+}
+const rpc = (fn: string, args: unknown) => json(`/rest/v1/rpc/${fn}`, "POST", args, token);
+const command = (action: string, payload: unknown) => rpc("erp_workshop_command", { p_action: action, p_payload: payload, p_key: randomUUID() });
+const rest = (q: string) => json(`/rest/v1/${q}`, "GET");
+const snap = (components: unknown[] = []) => ({ brand: "Ajustes", physical: "unknown", powersOn: "unchecked", video: "unchecked", screenType: "unknown", chargerReceived: "unchecked", components });
+async function login(page: Page) {
+  await page.goto(`${appUrl}/admin/login`);
+  await page.locator('input[type="email"]').fill(email);
+  await page.locator('input[type="password"]').fill(testPassword);
+  await page.getByRole("button", { name: "Iniciar sesión", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/?$/, { timeout: 30000 });
+}
+
+test.beforeAll(async () => {
+  if (!/^http:\/\/127\.0\.0\.1:/.test(baseUrl) || !/^http:\/\/127\.0\.0\.1:/.test(appUrl)) throw new Error("Solo servicios loopback sintéticos");
+  const user = await json("/auth/v1/admin/users", "POST", { email, password: testPassword, email_confirm: true });
+  await json("/rest/v1/profiles", "POST", { id: user.id, email, is_admin: true, erp_role: "admin", active: true, display_name: "Ajustes E2E" });
+  token = (await json("/auth/v1/token?grant_type=password", "POST", { email, password: testPassword }, anonKey)).access_token;
+  await command("configure", { enabled: true });
+});
+
+test("soportes del lote: adjuntar PDF opcional, abrirlo y quitarlo con motivo", async ({ page }) => {
+  const lot = await rpc("erp_auction_lot_create", { p_payload: { supplier: `Soportes ${run}`, purchasedOn: "2026-11-30", machines: 1, totalPriceCop: "100000" }, p_key: randomUUID() });
+  await login(page); await page.goto(`${appUrl}/admin/remates`);
+  const card = page.locator("div.rounded-2xl").filter({ hasText: lot.lotNumber });
+  await card.getByText("Soportes de compra (opcional)").click();
+  await expect(card.getByText("Sin soportes. Son opcionales.")).toBeVisible({ timeout: 15000 });
+  const doc = await PDFDocument.create(); doc.addPage().drawText(`Factura ${run}`);
+  await card.getByLabel("Adjuntar soporte del lote").setInputFiles({ name: `factura-${run}.pdf`, mimeType: "application/pdf", buffer: Buffer.from(await doc.save()) });
+  await expect(card.getByText("Soporte guardado.")).toBeVisible({ timeout: 20000 });
+  const link = card.getByRole("link", { name: `factura-${run}.pdf` });
+  const response = await fetch((await link.getAttribute("href"))!);
+  expect(response.status).toBe(200); expect(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+  await card.getByLabel("Adjuntar soporte del lote").setInputFiles({ name: "nota.txt", mimeType: "text/plain", buffer: Buffer.from("no soy un pdf ni una imagen") });
+  await expect(card.getByText(/Formato no permitido/)).toBeVisible({ timeout: 15000 });
+  page.once("dialog", d => void d.accept("Era de otro lote"));
+  await card.getByRole("button", { name: "Quitar" }).click();
+  await expect(card.getByText("Sin soportes. Son opcionales.")).toBeVisible({ timeout: 15000 });
+  const removed = await rest(`auction_lot_documents?lot_id=eq.${lot.id}&select=removed_reason`);
+  expect(removed[0].removed_reason).toBe("Era de otro lote");
+});
+
+test("foto grande se comprime antes de subir y la recepción la conserva en la ficha", async ({ page }) => {
+  const location = await command("location", { code: `AJ-F-${run}`, name: `Fotos ${run}` });
+  const [qr] = (await command("qr_batch", { count: 1 })).labels.map((l: { code: string }) => l.code);
+  // 4000 × 3000 con degradado y cuadrícula: simula una foto de celular grande.
+  const w = 4000, h = 3000, raw = Buffer.alloc(w * h * 3);
+  // Con ruido de sensor, como una foto real: el PNG pesa varios MB y sí vale la pena comprimir.
+  let seed = 7; const noise = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 16) % 41 - 20; };
+  const clamp = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 3; raw[i] = clamp(((x * 255 / w) | 0) + noise()); raw[i + 1] = clamp(((y * 255 / h) | 0) + noise()); raw[i + 2] = clamp((((x >> 5) + (y >> 5)) % 2 ? 200 : 60) + noise()); }
+  const big = await sharp(raw, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
+  expect(big.length).toBeGreaterThan(5_242_880); // más que el límite del servidor: sin compresión no se podría subir
+  await login(page); await page.goto(`${appUrl}/admin/taller?qr=${qr}`);
+  const form = page.locator("form").filter({ has: page.getByRole("heading", { name: `Recepción · ${qr}` }) });
+  await expect(form).toBeVisible({ timeout: 20000 });
+  await form.getByLabel("Marca", { exact: true }).fill("Foto grande");
+  await expect(form.getByText(/Borrador guardado/)).toBeVisible({ timeout: 15000 });
+  await form.getByRole("button", { name: /Agregar fotografías \(opcional\)/ }).click();
+  await form.getByLabel(/Tomar foto o elegir archivo/).setInputFiles({ name: "grande.png", mimeType: "image/png", buffer: big });
+  await expect(form.getByText("Foto guardada.", { exact: true })).toBeVisible({ timeout: 30000 });
+  const stored = (await rest(`workshop_draft_photos?select=mime,bytes,path,draft_id&order=created_at.desc&limit=1`))[0];
+  expect(stored.mime).toBe("image/jpeg"); expect(stored.bytes).toBeLessThan(big.length);
+  const list = await (await fetch(`${appUrl}/api/admin/workshop/draft-photos?qr=${qr}`, { headers: { Authorization: `Bearer ${token}` } })).json().catch(() => null);
+  if (list?.photos?.[0]?.url) { const meta = await sharp(Buffer.from(await (await fetch(list.photos[0].url)).arrayBuffer())).metadata(); expect(Math.max(meta.width!, meta.height!)).toBeLessThanOrEqual(2560); }
+  await form.getByLabel("Costo pendiente (aún no se conoce)").check();
+  await form.getByLabel(/^Ubicación física/).selectOption(location.id);
+  await form.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
+  await expect(page).toHaveURL(/unit=/, { timeout: 30000 });
+  const unit = new URL(page.url()).searchParams.get("unit");
+  expect((await rest(`erp_unit_photos?unit_id=eq.${unit}&select=mime`))[0].mime).toBe("image/jpeg");
+});
+
+test("estación en el historial, restricción de ubicación y despiece 200.000 = 35.000 + 40.000 + 25.000 + 100.000", async ({ page }) => {
+  test.setTimeout(180000);
+  const shelf = await command("location", { code: `AJ-E-${run}`, name: `Estante equipos ${run}` });
+  const drawer = await command("location", { code: `AJ-C-${run}`, name: `Cajonera RAM ${run}` });
+  const [qr, free] = (await command("qr_batch", { count: 2 })).labels.map((l: { code: string }) => l.code);
+  const pc = (await command("receive", { qrCode: qr, locationId: shelf.id, condition: "bad", costCop: "200000", snapshot: snap([
+    { kind: "ram", capacityGb: 8, installation: "removable" }, { kind: "storage", capacityGb: 256, installation: "removable" }, { kind: "battery", installation: "removable" }]) })).unitId;
+  await login(page);
+
+  // Restricción: «Cajonera RAM» solo memorias → no aparece como destino de un computador.
+  await page.goto(`${appUrl}/admin/taller`);
+  await page.getByText("Preparar taller: etiquetas QR y ubicaciones", { exact: true }).click();
+  const row = page.locator("li").filter({ hasText: `Cajonera RAM ${run}` });
+  await row.getByRole("button", { name: "Acepta todo" }).click();
+  await row.getByLabel("RAM", { exact: true }).check();
+  await row.getByLabel("Motivo de la restricción").fill("Solo memorias");
+  await row.getByRole("button", { name: "Guardar" }).click();
+  await expect(row.getByRole("button", { name: "Solo: RAM" })).toBeVisible({ timeout: 15000 });
+  await page.goto(`${appUrl}/admin/taller?qr=${free}`);
+  const form = page.locator("form").filter({ has: page.getByRole("heading", { name: `Recepción · ${free}` }) });
+  await expect(form).toBeVisible({ timeout: 20000 });
+  await expect(form.getByLabel(/^Ubicación física/).locator("option", { hasText: `Cajonera RAM ${run}` })).toHaveCount(0);
+  await expect(form.getByLabel(/^Ubicación física/).locator("option", { hasText: `Estante equipos ${run}` })).toHaveCount(1);
+  expect((await rest(`workshop_locations?id=eq.${drawer.id}&select=allowed_kinds`))[0].allowed_kinds).toEqual(["ram"]);
+
+  // Estación: con el vínculo del computador activo, un traslado queda con estación y sesión en el historial.
+  await page.goto(`${appUrl}/admin/taller?unit=${pc}`);
+  await expect(page.getByRole("heading", { name: qr, level: 2 })).toBeVisible({ timeout: 20000 });
+  await page.getByText(/Celular y estación ·/).click();
+  await page.getByLabel("Nombre de estación").fill(`Mesa ${run}`);
+  await page.getByRole("button", { name: "Generar código en computador" }).click();
+  await expect(page.locator("details").filter({ hasText: "Inicia sesión con tu cuenta en ambos dispositivos" }).locator("strong")).toBeVisible();
+  await page.getByLabel(/^Trasladar a/).selectOption(shelf.id);
+  await page.getByPlaceholder("Motivo del traslado").fill("Traslado con estación");
+  await page.getByRole("button", { name: "Guardar movimiento", exact: true }).click();
+  await expect.poll(async () => (await rest(`workshop_events?unit_id=eq.${pc}&event_type=eq.move&select=station,session_id`))[0]?.station, { timeout: 15000 }).toBe(`Mesa ${run}`);
+  await page.getByRole("tab", { name: /Revisión/ }).click();
+  await page.getByText("Historial de movimientos y cambios", { exact: true }).click();
+  await expect(page.getByText(new RegExp(`Traslado con estación · estación Mesa ${run}`))).toBeVisible({ timeout: 15000 });
+
+  // Despiece desde la ficha.
+  await page.getByText("Costos (histórico, residual y despiece)").click();
+  const costs = page.locator("section").filter({ has: page.getByRole("heading", { name: "Costos de despiece" }) });
+  await expect(costs.getByText("$ 200.000").first()).toBeVisible({ timeout: 15000 });
+  const parts = (await rest(`product_units?installed_in_unit_id=eq.${pc}&select=unit_code,asset_kind`)) as { unit_code: string; asset_kind: string }[];
+  const code = (k: string) => parts.find(p => p.asset_kind === k)!.unit_code;
+  await costs.getByLabel(`Costo a transferir a ${code("ram")}`).fill("35000");
+  await costs.getByLabel(`Costo a transferir a ${code("storage")}`).fill("40000");
+  await costs.getByLabel(`Costo a transferir a ${code("battery")}`).fill("25000");
+  await costs.getByPlaceholder("Valor de mercado de las piezas").fill("Valor de mercado");
+  await costs.getByRole("button", { name: "Transferir costo" }).click();
+  await expect(costs.getByText("Transferencias guardadas.")).toBeVisible({ timeout: 20000 });
+  await expect(costs.locator("p").filter({ hasText: "Costo residual del equipo" })).toContainText("$ 100.000");
+  const after = await rpc("erp_unit_costs", { p_unit: pc });
+  expect([after.historicCop, after.transferredOutCop, after.residualCop]).toEqual(["200000", "100000", "100000"]);
+  expect((await rest(`product_units?id=eq.${pc}&select=acquisition_cost_cop`))[0].acquisition_cost_cop).toBe(200000);
+});

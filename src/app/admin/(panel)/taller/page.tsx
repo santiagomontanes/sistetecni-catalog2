@@ -6,7 +6,7 @@ import { callAdminAction } from "@/lib/callAdminAction";
 import { commandWorkshop, createWorkshopLabelsJobPdf, readWorkshop, searchWorkshopComponents } from "@/app/admin/taller/actions";
 import { defaultSizeFor, pdfUrl } from "./labelOptions";
 import { parseLocationQr, parseQr } from "@/lib/workshop/validation";
-import type { WorkshopData, WorkshopUnit } from "@/lib/workshop/types";
+import { locationAllows, type WorkshopData, type WorkshopUnit } from "@/lib/workshop/types";
 import CameraScanner from "./CameraScanner";
 import LabelsPanel from "./LabelsPanel";
 import LocationsPanel from "./LocationsPanel";
@@ -29,6 +29,7 @@ import type { PartKind } from "@/lib/workshop/partKinds";
 import { screenInchOptions, screenTypeOptions, ramCapacityOptions, ramGenerationOptions, ramFormatOptions, storageCapacityOptions, storageFormatOptions, chargerVoltageOptions, chargerCurrentOptions, chargerWattsOptions, capacityLabel } from "@/lib/workshop/presets";
 import UnitCorrection from "@/components/workshop/UnitCorrection";
 import UnitDisposition from "@/components/workshop/UnitDisposition";
+import UnitCostsPanel from "@/components/workshop/UnitCostsPanel";
 
 const field = "w-full rounded-lg border border-border bg-white px-3 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
 const button = "rounded-lg border border-border bg-white px-3 py-2 font-medium shadow-sm hover:bg-surface disabled:opacity-50";
@@ -171,7 +172,7 @@ export default function WorkshopPage() {
     const base = `${kindNames[c.asset_kind] ?? c.asset_kind}${detail ? " " + detail : ""} · ${conditionNames[c.component_condition ?? ""] ?? c.component_condition ?? "sin estado"}`;
     return where === "spare" ? `${base} — ${unitName(c)} · en ${locationName(c.location_id)}` : `${base} — ${unitName(c)}`;
   };
-  const locationOptions = <><option value="">Seleccione ubicación</option>{locationChoices(locations).map(l => <option key={l.id} value={l.id}>{l.path}</option>)}</>;
+  const locationOptions = <><option value="">Seleccione ubicación</option>{locationChoices(locations).filter(l => !unit || locationAllows(locations.find(x => x.id === l.id), unit.asset_kind)).map(l => <option key={l.id} value={l.id}>{l.path}</option>)}</>;
   return <div className="space-y-5" onChange={() => { dirty.current = true; setStatus("Cambios sin guardar"); }}>
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-bold">Taller operativo</h1><p className="text-sm text-slate-600" role="status">{status}</p></div><button className={button} onClick={() => { if (!dirty.current || window.confirm("Descartar campos sin guardar y recuperar la versión del servidor?")) { dirty.current = false; void load(true); } }}>Recargar ficha</button></div>
     {error && <p role="alert" className="rounded bg-red-50 p-3 text-red-800">{error}</p>}
@@ -195,6 +196,7 @@ export default function WorkshopPage() {
     }} />}
     {unit && <section className={`space-y-4 ${card}`} key={`${unit.id}:${formEpoch}`}>
       <div className="space-y-2"><div className="flex flex-wrap items-center gap-2"><h2 className="text-xl font-bold">{unitName(unit)}</h2><span className="text-slate-600">{unit.serial_number ?? "Serial desconocido"}</span></div><div className="flex flex-wrap gap-2 text-sm"><span className={`${badge} !bg-primary/10 text-primary`}>{phaseLabels[unit.workshop_phase ?? ""] ?? "Sin fase"}</span><span className={badge}>📍 {locationName(unit.location_id)}</span><span className={badge}>Estado comercial: {unit.status}</span><span className={badge}>Versión {unit.row_version}</span></div><p className="text-sm">RAM actual: {String(unit.spec_overrides.ramGb ?? "Desconocida")} GB</p></div>
+      <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm font-medium">Costos (histórico, residual y despiece)</summary><div className="mt-2"><UnitCostsPanel key={`${unit.id}:${unit.row_version}`} unitId={unit.id} /></div></details>
       <UnitDisposition unit={unit} lotNumber={[...(data?.receipts ?? [])].reverse().map(r => r.snapshot.lotNumber).find((n): n is string => typeof n === "string")} disabled={busy || !data?.enabled} onDecide={async payload => { await command("disposition", versioned(payload)); }} />
       <div hidden={phase !== "1"} className="space-y-4">
       <div onChange={e => e.stopPropagation()}><UnitPhotos unitId={unit.id} onSaved={() => void load()} /></div>
@@ -219,7 +221,7 @@ export default function WorkshopPage() {
         <details className={card}><summary className="cursor-pointer text-base font-semibold">Sistema y programas instalados / probados</summary><form onSubmit={e => { e.preventDefault(); const fd = new FormData(e.currentTarget); void command("software", versioned({ name: fd.get("name"), edition: fd.get("edition"), softwareVersion: fd.get("version"), installed: fd.get("installed") === "on", tested: fd.get("tested") === "on" })); }} className="grid gap-2 py-3 sm:grid-cols-2"><input list="software-names" name="name" required placeholder="Programa" className={field} /><datalist id="software-names">{["Windows","Office","Brave","Driver Booster","Lector PDF","WinRAR"].map(n => <option key={n}>{n}</option>)}</datalist><input name="edition" placeholder="Edición / variante autorizada" className={field} /><input name="version" placeholder="Versión" className={field} /><label><input type="checkbox" name="installed" defaultChecked /> Instalado</label><label><input type="checkbox" name="tested" /> Probado</label><button disabled={busy || !data?.enabled} className={button}>Registrar instalación</button></form><p className="text-sm">Instalar Driver Booster no acredita controladores correctos. No se suministran licencias ni activaciones.</p>{data?.software.map(s => <p key={s.id}>{s.name} {s.edition} {s.version} · {s.installed ? "Instalado" : "No instalado"} · {s.tested ? "Probado" : "Sin probar"}</p>)}</details>
       </>}
       {unit.asset_kind !== "computer" && !unit.installed_in_unit_id && <form onSubmit={e => { e.preventDefault(); const fd = new FormData(e.currentTarget); void command("component_test", versioned({ condition: fd.get("condition"), reason: fd.get("reason") })); }} className="flex flex-wrap gap-2"><select name="condition" className="rounded-lg border border-border p-2"><option value="functional">Funcional</option><option value="defective">Defectuoso</option><option value="untested">Pendiente de prueba</option></select><input name="reason" required minLength={3} placeholder="Resultado de prueba" className="rounded-lg border border-border p-2" /><button disabled={busy || !data?.enabled} className={button}>Registrar prueba del repuesto</button></form>}
-      <details className={card}><summary className="cursor-pointer font-semibold">Historial de movimientos y cambios</summary>{data?.events.map(e => <div key={e.id} className="border-b py-2"><p>{new Date(e.created_at).toLocaleString("es-CO")} · {e.event_type} · {e.reason}</p>{e.event_type === "move" && <p>{locationName(String(e.before_data.location_id))} → {locationName(String(e.after_data.location_id))}</p>}{e.event_type === "component_move" && <button disabled={busy || !data?.enabled} className="text-sm underline" onClick={() => {
+      <details className={card}><summary className="cursor-pointer font-semibold">Historial de movimientos y cambios</summary>{data?.events.map(e => <div key={e.id} className="border-b py-2"><p>{new Date(e.created_at).toLocaleString("es-CO")} · {e.event_type} · {e.reason}{e.station ? ` · estación ${e.station}` : ""}{e.session_id ? ` · sesión …${e.session_id.slice(-6)}` : ""}</p>{e.event_type === "move" && <p>{locationName(String(e.before_data.location_id))} → {locationName(String(e.after_data.location_id))}</p>}{e.event_type === "component_move" && <button disabled={busy || !data?.enabled} className="text-sm underline" onClick={() => {
         const component = data?.components.find(c => c.id === e.after_data.componentId);
         if (!component) { setError("El componente ya no está en esta ficha ni disponible. Abra su ubicación actual antes de corregir."); return; }
         const direction = e.after_data.direction === "install" ? "remove" : "install";
@@ -261,7 +263,7 @@ export default function WorkshopPage() {
     {!qr && <DraftsPanel onOpen={scan} />}
     <details className={card} open={prepOpen || (!!data && data.locations.length === 0)} onToggle={e => setPrepOpen(e.currentTarget.open)}><summary className="cursor-pointer font-medium">Preparar taller: etiquetas QR y ubicaciones</summary><div className="mt-4 space-y-5">
       <LabelsPanel enabled={!!data?.enabled} hasLocations={locations.length > 0} presetSize={labelPreset} />
-      <LocationsPanel locations={locations} disabled={busy || !data?.enabled} command={command} />
+      <LocationsPanel locations={locations} disabled={busy || !data?.enabled} command={command} onReload={() => void load(true)} />
       <LocationLabels locations={locations} />
       <CpuCatalogPanel />
       <form onSubmit={e => { e.preventDefault(); const fd = new FormData(e.currentTarget); if (window.confirm("¿Anular definitivamente esta etiqueta libre? Ese número STU no se podrá reutilizar.")) void command("qr_void", { code: String(fd.get("code")).trim().toUpperCase(), reason: String(fd.get("reason")) }); }} className={`space-y-2 ${card}`}><h2 className="text-lg font-semibold">3. Anular una etiqueta libre</h2><p className="text-sm text-slate-600">Si una etiqueta se dañó o se perdió antes de pegarla, anúlela con su código STU.</p><input name="code" placeholder="STU-000126" required className={field} /><input name="reason" placeholder="Motivo (ej: etiqueta dañada)" minLength={3} required className={field} /><button disabled={busy || !data?.enabled} className={button}>Anular etiqueta</button></form>

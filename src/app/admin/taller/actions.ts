@@ -8,9 +8,20 @@ import { locationQr, validateWorkshopCommand } from "@/lib/workshop/validation";
 import { partKinds, labelKindFromCode, labelKindName } from "@/lib/workshop/partKinds";
 import { MAX_CELLS, planSheets, sheetCellFit, sheetGeometry } from "@/lib/workshop/sheetTemplate";
 import { buildLabelsPdf, buildLabelsPdfGroups, buildSheetLabelsPdf, type SheetLabel, CAPTION_MAX, type LabelGroup, LABEL_PRESETS, QR_CM_MAX, QR_CM_MIN, type LabelSpec } from "@/lib/workshop/labelsPdf";
-import type { CpuEntry, OpenLot, WorkshopData, WorkshopResult, WorkshopUnit } from "@/lib/workshop/types";
+import type { CpuEntry, OpenLot, UnitCosts, WorkshopData, WorkshopResult, WorkshopUnit } from "@/lib/workshop/types";
 
 const messages: Record<string, string> = {
+  workshop_location_kind_not_allowed: "Esa ubicación no admite este tipo de elemento. Elija otra o pida al administrador ajustar sus restricciones.",
+  workshop_location_kinds_invalid: "Tipos de elemento no válidos para la ubicación.",
+  cost_allocation_exceeds_available: "Ese valor supera el costo que le queda al equipo. No se puede repartir más que el costo histórico.",
+  cost_allocation_already_assigned: "Esa pieza ya tiene costo asignado. Para cambiarlo, reverse primero la asignación.",
+  cost_allocation_not_from_source: "Esa pieza no salió de este equipo.",
+  cost_allocation_source_cost_unknown: "El equipo no tiene costo de adquisición conocido. Defínalo antes de repartir.",
+  cost_allocation_target_has_own_cost: "Esa pieza tiene costo de compra propio; no recibe costo del equipo.",
+  cost_allocation_unit_locked: "Un equipo o pieza vendido o retirado no cambia de costo.",
+  cost_allocation_not_active: "Esa asignación ya fue reversada.",
+  cost_allocation_exceeds_historic: "No se puede bajar el costo del equipo por debajo de lo ya transferido a sus piezas.",
+  cost_allocation_invalid: "Revise el valor: pesos enteros mayores a cero.",
   workshop_draft_physical: "La etiqueta ya está pegada en el equipo (o salió una pieza de él). Solo el administrador puede cancelar, anulando la etiqueta.",
   workshop_draft_photo_missing: "Esa foto ya no está en el borrador.",
   workshop_draft_photos_limit: "Máximo 30 fotos por borrador.",
@@ -441,5 +452,38 @@ export async function getReceptionDashboard(input: { accessToken: unknown; filte
     const { data, error } = await client.rpc("erp_workshop_reception_dashboard", { p_filters: filters });
     if (error) throw new Error(error.message);
     return { ok: true, data: data as ReceptionDashboard };
+  } catch (error) { return failure(error); }
+}
+
+// Restricciones opcionales de ubicación (solo administrador). Lista vacía = sin restricción.
+export async function setLocationRules(input: { accessToken: unknown; id: string; kinds: string[]; reason: string }): Promise<WorkshopResult<{ id: string }>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "users.manage");
+    const v = z.object({ id: z.string().uuid(), kinds: z.array(z.enum(["computer", ...partKinds])).max(13), reason: z.string().trim().min(3).max(500) }).parse(input);
+    const { error } = await client.rpc("erp_workshop_location_rules", { p_id: v.id, p_kinds: v.kinds.length ? v.kinds : null, p_reason: v.reason });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: { id: v.id } };
+  } catch (error) { return failure(error); }
+}
+// Costos de despiece: lectura para quien ve inventario; transferir o reversar solo el administrador. Sin asientos contables.
+export async function getUnitCosts(input: { accessToken: unknown; unitId: string }): Promise<WorkshopResult<UnitCosts>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.read");
+    const { data, error } = await client.rpc("erp_unit_costs", { p_unit: z.string().uuid().parse(input.unitId) });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: data as UnitCosts };
+  } catch (error) { return failure(error); }
+}
+const allocation = z.union([
+  z.object({ sourceId: z.string().uuid(), targetId: z.string().uuid(), amountCop: z.string().regex(/^[1-9]\d{0,11}$/), reason: z.string().trim().min(3).max(1000) }),
+  z.object({ reverseId: z.string().uuid(), reason: z.string().trim().min(3).max(1000) }),
+]);
+export async function allocateUnitCost(input: { accessToken: unknown; payload: unknown; key: string }): Promise<WorkshopResult<{ id: string }>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "users.manage");
+    const payload = allocation.parse(input.payload);
+    const { data, error } = await client.rpc("erp_unit_cost_allocate", { p_payload: payload, p_key: z.string().uuid().parse(input.key) });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: { id: (data as { id: string }).id } };
   } catch (error) { return failure(error); }
 }

@@ -49,7 +49,8 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
   const [dupes, setDupes] = useState<{ id: string; unit_code: string }[]>([]);
   const [commercial, setCommercial] = useState<Commercial>({ mode: "none" });
   const [physical, setPhysical] = useState(false);
-  const places = useMemo(() => locationChoices(locations), [locations]);
+  // Lugares con sus restricciones opcionales: cada lista solo ofrece ubicaciones que admiten ese tipo de elemento.
+  const places = useMemo(() => locationChoices(locations).map(c => ({ ...c, allowed: locations.find(l => l.id === c.id)?.allowed_kinds ?? null })), [locations]);
   // Borrador: se guarda solo al cambiar algo (abrir una etiqueta no la reserva). Mientras está vigente nadie más puede registrarla.
   const [draft, setDraft] = useState<DraftInfo>({ state: "new", version: null });
   const [loaded, setLoaded] = useState(false);
@@ -231,7 +232,7 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
       </section>
 
       <section className={sectionClass}><Step n={8} id="ubicacion" title="Ubicación y observaciones" /><div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm font-medium">Ubicación física<select name="location" required value={f.location} onChange={e => set("location")(e.target.value)} className={inputClass}><option value="">Seleccione</option>{places.map(l => <option key={l.id} value={l.id}>{l.path}</option>)}</select></label>
+        <label className="text-sm font-medium">Ubicación física<select name="location" required value={f.location} onChange={e => set("location")(e.target.value)} className={inputClass}><option value="">Seleccione</option>{places.filter(l => !l.allowed || l.allowed.includes("computer")).map(l => <option key={l.id} value={l.id}>{l.path}</option>)}</select></label>
         <label className="text-sm font-medium sm:col-span-2">Observaciones<textarea name="notes" maxLength={4000} rows={2} value={f.notes} onChange={e => set("notes")(e.target.value)} className={inputClass} /></label></div></section>
 
       <section className={sectionClass}><Step n={9} id="comercial" title="Producto comercial (opcional)" hint="Asociar o crear el producto no publica nada ni deja el equipo disponible para venta. También se puede hacer después en la Fase 3." />

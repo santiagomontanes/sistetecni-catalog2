@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { callAdminAction } from "@/lib/callAdminAction";
 import { updateAuctionLot, type AuctionLot } from "@/app/admin/remates/actions";
 import LotCosts from "./LotCosts";
+import LotDocuments from "./LotDocuments";
 
 const cop = (v: string | number | bigint) => "$ " + BigInt(v).toLocaleString("es-CO");
 const ZERO = BigInt(0);
@@ -40,6 +41,7 @@ export default function LotControl({ lot, onSaved }: { lot: AuctionLot; onSaved:
       <p className="rounded-lg bg-slate-50 p-2">Asignado a unidades<br /><strong>{cop(s.assignedCop)}</strong>{s.pendingCost > 0 && <span className="block text-xs text-amber-800">{s.pendingCost} con costo pendiente</span>}{s.zeroCost > 0 && <span className="block text-xs text-muted">{s.zeroCost} en $ 0</span>}</p>
       <p className={`rounded-lg p-2 ${diff === ZERO ? "bg-emerald-50" : diff < ZERO ? "bg-red-50" : "bg-amber-50"}`}>{diff < ZERO ? "Asignado de más" : "Falta asignar"}<br /><strong>{cop(diff < ZERO ? -diff : diff)}</strong>{evenShare !== null && <span className="block text-xs text-muted">Referencia: {cop(evenShare)} por cada pendiente si fuera por partes iguales</span>}</p>
     </div>}
+    <details><summary className="cursor-pointer font-medium text-primary">Soportes de compra (opcional)</summary><div className="mt-2"><LotDocuments lotId={lot.id} /></div></details>
     <details><summary className="cursor-pointer font-medium text-primary">Costos de los equipos ({s ? `${s.computersDefined} definidos, ${s.computersPending} pendientes` : "…"})</summary><div className="mt-2"><LotCosts lot={lot} onSaved={onSaved} /></div></details>
     <details><summary className="cursor-pointer font-medium text-primary">Ajustar lote {lot.status === "closed" ? "(cerrado)" : ""}</summary>
       <form className="mt-2 grid gap-2 sm:grid-cols-5" onSubmit={e => { e.preventDefault(); void save(e.currentTarget); }}>
