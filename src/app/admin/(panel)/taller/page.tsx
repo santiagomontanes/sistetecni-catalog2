@@ -12,6 +12,7 @@ import LabelsPanel from "./LabelsPanel";
 import LocationsPanel from "./LocationsPanel";
 import CpuCatalogPanel from "./CpuCatalogPanel";
 import DraftsPanel from "./DraftsPanel";
+import ReceptionDashboard from "./ReceptionDashboard";
 import LocationView, { UNLOCATED } from "./LocationView";
 import LocationLabels from "./LocationLabels";
 import { findLocation, locationChoices, locationPath } from "@/lib/workshop/locations";
@@ -246,6 +247,7 @@ export default function WorkshopPage() {
     </section>}
     {!unit && (phase === "2" || phase === "3") && <form className={`flex flex-wrap items-center gap-2 ${card}`} onChange={e => e.stopPropagation()} onSubmit={e => { e.preventDefault(); scan(String(new FormData(e.currentTarget).get("stu"))); }}><label className="text-sm">¿De qué unidad? Escribe su STU<input name="stu" aria-label="STU de la unidad" placeholder="STU-000126" className={`${field} mt-1`} /></label><button className={button}>Abrir unidad</button></form>}
     <div hidden={phase !== "1"} className="space-y-5">
+    {!qr && !unit && <ReceptionDashboard locations={locations} onLocation={setLocCode} onPrepare={() => setPrepOpen(true)} />}
     {!qr && <DraftsPanel />}
     <details className={card} open={prepOpen || (!!data && data.locations.length === 0)} onToggle={e => setPrepOpen(e.currentTarget.open)}><summary className="cursor-pointer font-medium">Preparar taller: etiquetas QR y ubicaciones</summary><div className="mt-4 space-y-5">
       <LabelsPanel enabled={!!data?.enabled} hasLocations={locations.length > 0} presetSize={labelPreset} />

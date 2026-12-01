@@ -10,6 +10,7 @@ import { buildLabelsPdf, buildLabelsPdfGroups, buildSheetLabelsPdf, type SheetLa
 import type { CpuEntry, OpenLot, WorkshopData, WorkshopResult, WorkshopUnit } from "@/lib/workshop/types";
 
 const messages: Record<string, string> = {
+  invalid_report_range: "Revise los filtros: la fecha inicial debe ser anterior a la final y el rango de máximo un año.",
   workshop_location_missing: "No existe esa ubicación. Revise la etiqueta o créela en «Preparar taller».",
   workshop_qr_reserved: "Otra persona está registrando esta etiqueta (borrador abierto). Pídale que la termine o la libere, o espere a que venza.",
   workshop_draft_required: "Guarde primero el borrador de la recepción para registrar piezas retiradas.",
@@ -383,5 +384,26 @@ export async function locationLabelsPdf(input: { accessToken: unknown; ids: stri
     // El QR lleva UBI:CÓDIGO; debajo va el nombre legible (si es largo, la parte final de la ruta).
     const bytes = await buildLabelsPdfGroups([{ codes: chosen.map(l => locationQr(l.code)), size: v.size, captions: chosen.map(l => { const p = path(l.id); return p.length > CAPTION_MAX ? `…${p.slice(-(CAPTION_MAX - 1))}` : p; }) }], "Ubicaciones SISTETECNI");
     return { ok: true, data: { pdfBase64: Buffer.from(bytes).toString("base64"), count: chosen.length } };
+  } catch (error) { return failure(error); }
+}
+
+// Panel de la FASE 1: indicadores reales con filtros. Sin dinero (lo ve quien tiene inventory.read).
+export interface ReceptionDashboard {
+  range: { from: string; to: string }; receivedToday: number; receivedWeek: number; receivedInRange: number; inProgress: number;
+  openLots: { id: string; lotNumber: string; supplier: string | null; expected: number; received: number }[];
+  recoveredByKind: Record<string, number>; looseParts: { kind: string; condition: string; count: number }[];
+  partsUntested: number; partsDefective: number; partsUnlocated: number; computers: number; computersNoLocation: number; computersNoProduct: number;
+  computersNotPowering: number; computersPendingWork: number; computersCostPending: number; computersBadNoDisposition: number;
+  freeLabels: Record<string, number>; byUser: { actorId: string; name: string; received: number }[];
+  elapsed: { receptions: number; avgMinutes: number | null; medianMinutes: number | null }; actors: { id: string; name: string }[];
+}
+const dashFilters = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), actorId: z.string().uuid().optional(), lotId: z.string().uuid().optional(), locationId: z.string().uuid().optional(), brand: z.string().trim().max(60).optional(), condition: z.enum(["good", "fair", "bad"]).optional() });
+export async function getReceptionDashboard(input: { accessToken: unknown; filters: unknown }): Promise<WorkshopResult<ReceptionDashboard>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.read");
+    const filters = Object.fromEntries(Object.entries(dashFilters.parse(input.filters)).filter(([, v]) => v !== undefined && v !== ""));
+    const { data, error } = await client.rpc("erp_workshop_reception_dashboard", { p_filters: filters });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: data as ReceptionDashboard };
   } catch (error) { return failure(error); }
 }
