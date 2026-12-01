@@ -16,14 +16,33 @@ export const componentSchema = z.object({
   current: z.number().positive().nullable().optional(), watts: z.number().positive().nullable().optional(),
   notes: optionalText(500),
 }).strict();
+// Pieza tal como se recibe: además de sus datos, cómo está montada, si funciona y qué se hace con ella.
+// Retirar exige que no esté soldada ni integrada; la etiqueta y la ubicación propias solo aplican a las retiradas.
+export const receptionPartSchema = componentSchema.extend({
+  brand: optionalText(60), reference: optionalText(80), serial: optionalText(120), speedMhz: z.number().int().positive().max(20000).nullable().optional(),
+  installation: z.enum(["removable", "soldered", "integrated", "unknown"]).optional(),
+  condition: z.enum(["untested", "functional", "defective"]).optional(),
+  action: z.enum(["keep", "remove"]).optional(),
+  qrCode: z.string().regex(partCodePattern).optional(), locationId: uuid.optional(),
+}).refine(p => p.action !== "remove" || (p.installation !== "soldered" && p.installation !== "integrated"), { message: "Una pieza soldada o integrada no se retira", path: ["action"] })
+  .refine(p => p.action === "remove" || (p.qrCode === undefined && p.locationId === undefined), { message: "Etiqueta y ubicación propias solo para piezas retiradas", path: ["qrCode"] });
+const yesNo = z.enum(["yes", "no", "unchecked"]);
+export const cpuSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("identified"), catalogId: uuid }),
+  z.object({ status: z.literal("partial"), manufacturer: z.string().trim().min(2).max(40), family: optionalText(60), generation: z.number().int().min(1).max(99).optional() }),
+  z.object({ status: z.literal("pending") }),
+]);
 export const receiptSchema = z.object({
   brand: optionalText(100), model: optionalText(150), serial: optionalText(150), source: optionalText(200),
-  physical: z.enum(["perfect", "good", "bad", "unknown"]),
+  physical: z.enum(["perfect", "good", "fair", "bad", "unknown"]),
+  cpu: cpuSchema.optional(), screenStatus: z.enum(["ok", "fault", "unchecked"]).optional(), faults: optionalText(2000),
+  pendingWork: z.array(z.string().trim().min(2).max(200)).max(20).optional(), needsSkin: yesNo.optional(), hasBattery: yesNo.optional(),
+  noRam: z.boolean().optional(), noStorage: z.boolean().optional(),
   screenInches: z.number().positive().max(100).nullable().optional(),
   screenType: z.enum(["standard", "slim", "small", "special", "unknown"]), screenNotes: optionalText(500),
   powersOn: z.enum(["yes", "no", "unchecked"]), video: z.enum(["yes", "no", "unchecked"]),
   apparentBattery: optionalText(500), chargerReceived: z.enum(["yes", "no", "unchecked", "not_applicable"]),
-  components: z.array(componentSchema).max(30), notes: optionalText(4000),
+  components: z.array(receptionPartSchema).max(30), notes: optionalText(4000),
 }).strict();
 const unitVersion = { unitId: uuid, version: z.number().int().nonnegative() };
 const reason = z.string().trim().min(3).max(1000);

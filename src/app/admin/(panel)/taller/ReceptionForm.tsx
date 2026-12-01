@@ -1,83 +1,172 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import type { CpuEntry, OpenLot, WorkshopLocation } from "@/lib/workshop/types";
 import { callAdminAction } from "@/lib/callAdminAction";
-import { listOpenLots } from "@/app/admin/taller/actions";
-import type { OpenLot } from "@/lib/workshop/types";
-import type { WorkshopLocation } from "@/lib/workshop/types";
+import { findSerialMatches, listCpuCatalog, listOpenLots } from "@/app/admin/taller/actions";
 import { locationChoices } from "@/lib/workshop/locations";
 import Pick from "@/components/workshop/Pick";
-import { ramCapacityOptions, ramGenerationOptions, ramFormatOptions, storageCapacityOptions, storageTechnologyOptions, storageInterfaceOptions, storageFormatOptions, chargerVoltageOptions, chargerCurrentOptions, chargerWattsOptions, screenInchOptions, screenTypeOptions, capacityLabel } from "@/lib/workshop/presets";
-import { partKinds, partKindNames, descriptiveKinds, type PartKind } from "@/lib/workshop/partKinds";
+import { capacityLabel, pendingWorkPresets, screenInchOptions, screenTypeOptions } from "@/lib/workshop/presets";
+import { partKinds, partKindNames, type PartKind } from "@/lib/workshop/partKinds";
+import CpuPicker, { cpuLabel, type CpuValue } from "./CpuPicker";
+import { PartRow, cleanPart, type Part } from "./ReceptionParts";
+
 const inputClass = "mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
-const sectionClass = "space-y-3 rounded-xl border border-border bg-surface/40 p-4";
-const smallInput = "rounded-lg border border-border bg-white p-2";
-function Step({ n, title, hint }: { n: number; title: string; hint?: string }) {
-  return <div className="flex items-start gap-3"><span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-white">{n}</span><div><h3 className="font-semibold">{title}</h3>{hint && <p className="text-sm text-slate-600">{hint}</p>}</div></div>;
-}
+const sectionClass = "scroll-mt-24 space-y-3 rounded-xl border border-border bg-surface/40 p-4";
 let nextKey = 1;
-interface Part { _k?: number; kind: PartKind; notes?: string; capacityGb?: number | null; generation?: "DDR2" | "DDR3" | "DDR3L" | "DDR4" | "DDR5"; formFactor?: string; technology?: "HDD" | "SSD"; interface?: "SATA" | "NVMe" | "IDE" | "SAS" | "unknown"; connector?: string; voltage?: number | null; current?: number | null; watts?: number | null }
+const STEPS = [["identificacion", "Identificación"], ["procesador", "Procesador"], ["diagnostico", "Diagnóstico básico"], ["ram", "RAM"], ["almacenamiento", "Almacenamiento"], ["bateria", "Batería"], ["otras", "Otras piezas"], ["ubicacion", "Ubicación"], ["resumen", "Resumen"]] as const;
+function Step({ n, id, title, hint }: { n: number; id: string; title: string; hint?: string }) {
+  return <div className="flex items-start gap-3" id={`paso-${id}`}><span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-white">{n}</span><div><h3 className="font-semibold">{title}</h3>{hint && <p className="text-sm text-slate-600">{hint}</p>}</div></div>;
+}
+const three = (name: string, label: string, value: string, set: (v: string) => void, yes = "Sí", no = "No") =>
+  <label className="text-sm font-medium">{label}<select name={name} value={value} onChange={e => set(e.target.value)} className={inputClass}><option value="unchecked">Pendiente de comprobar</option><option value="yes">{yes}</option><option value="no">{no}</option></select></label>;
+
 // Datos del equipo recibido justo antes. Se copian los comunes del lote; lo propio de cada equipo (serial, estado, pruebas, observaciones) queda en blanco.
 export interface ReceptionTemplate { from: string; costCop?: string; lotId?: string; locationId?: string; snapshot: Record<string, unknown> }
+const fresh = (p: Part): Part => ({ ...p, _k: nextKey++, action: "keep", condition: "untested", serial: undefined, qrCode: undefined, locationId: undefined });
+
 export default function ReceptionForm({ qr, locations, disabled, template, onBlank, onReceive }: { qr: string; locations: WorkshopLocation[]; disabled: boolean; template?: ReceptionTemplate; onBlank?: () => void; onReceive: (payload: Record<string, unknown>) => Promise<void> }) {
   const t = template?.snapshot ?? {};
   const text = (k: string) => (typeof t[k] === "string" ? (t[k] as string) : "");
-  const [parts, setParts] = useState<Part[]>(() => (Array.isArray(t.components) ? (t.components as Part[]).filter(p => partKinds.includes(p?.kind)).map(p => ({ ...p, _k: nextKey++ })) : []));
-  const [costError, setCostError] = useState('');
-  const [lots, setLots] = useState<OpenLot[]>([]);
-  const [costPending, setCostPending] = useState(false);
-  // Los lotes abiertos se cargan al abrir la recepción; si falla, se puede recibir igual como compra individual.
-  useEffect(() => { let live = true; void callAdminAction(listOpenLots, {}).then(r => { if (live && r.ok) setLots(r.data); }).catch(() => undefined); return () => { live = false; }; }, []);
-  const update = (i: number, changes: Partial<Part>) => setParts(v => v.map((p, j) => j === i ? { ...p, ...changes } : p));
-  return <form onSubmit={e => {
-    e.preventDefault(); const form = new FormData(e.currentTarget); const val = (k: string) => String(form.get(k) ?? "").trim();
-    if (!val("existing") && !costPending && !/^\d{1,15}$/.test(val("cost"))) { setCostError("Escriba el costo de adquisición en pesos enteros o marque «Costo pendiente» (0 solo si fue donación)."); return; }
+  const [f, setF] = useState({
+    lot: template?.lotId ?? "", brand: text("brand"), model: text("model"), serial: "", source: text("source"), cost: template?.costCop ?? "", existing: "",
+    physical: "unknown", condition: "good", needsSkin: "unchecked", powersOn: "unchecked", screenStatus: "unchecked", video: "unchecked",
+    screenType: text("screenType") || "unknown", screenNotes: text("screenNotes"), faults: "", charger: "unchecked", hasBattery: "unchecked", location: template?.locationId ?? "", notes: "",
+  });
+  const set = (k: keyof typeof f) => (v: string) => setF(x => ({ ...x, [k]: v }));
+  const [inches, setInches] = useState<number | null>(typeof t.screenInches === "number" ? t.screenInches : null);
+  const [cpu, setCpu] = useState<CpuValue | undefined>(t.cpu && typeof t.cpu === "object" ? (t.cpu as CpuValue) : undefined);
+  const [parts, setParts] = useState<Part[]>(() => (Array.isArray(t.components) ? (t.components as Part[]).filter(p => partKinds.includes(p?.kind)).map(fresh) : []));
+  const [noRam, setNoRam] = useState(false); const [noStorage, setNoStorage] = useState(false);
+  const [work, setWork] = useState<string[]>([]); const [otherWork, setOtherWork] = useState("");
+  const [costPending, setCostPending] = useState(false); const [costError, setCostError] = useState("");
+  const [lots, setLots] = useState<OpenLot[]>([]); const [catalog, setCatalog] = useState<CpuEntry[]>([]);
+  const [dupes, setDupes] = useState<{ id: string; unit_code: string }[]>([]);
+  const places = useMemo(() => locationChoices(locations), [locations]);
+  // Lotes y catálogo se cargan al abrir; si fallan, se puede recibir igual (sin lote, procesador pendiente).
+  useEffect(() => {
+    let live = true;
+    void callAdminAction(listOpenLots, {}).then(r => { if (live && r.ok) setLots(r.data); }).catch(() => undefined);
+    void callAdminAction(listCpuCatalog, {}).then(r => { if (live && r.ok) setCatalog(r.data); }).catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+  const update = (k: number, c: Partial<Part>) => setParts(v => v.map(p => p._k === k ? { ...p, ...c } : p));
+  const add = (kind: PartKind) => setParts(v => [...v, { kind, _k: nextKey++, action: "keep", condition: "untested", installation: kind === "ram" || kind === "storage" || kind === "battery" ? "removable" : undefined }]);
+  const rows = (kinds: PartKind[]) => parts.filter(p => kinds.includes(p.kind)).map((p, i) => <PartRow key={p._k} part={p} index={i} locations={places} onChange={c => update(p._k, c)} onRemoveRow={() => setParts(v => v.filter(x => x._k !== p._k))} />);
+  const toggleWork = (w: string) => setWork(v => v.includes(w) ? v.filter(x => x !== w) : [...v, w]);
+  function battery(v: string) {
+    set("hasBattery")(v);
+    if (v === "yes" && !parts.some(p => p.kind === "battery")) add("battery");
+    if (v === "no") { setParts(ps => ps.filter(p => p.kind !== "battery")); setWork(w => w.includes("Instalar batería") ? w : [...w, "Instalar batería"]); }
+  }
+  async function checkSerial(serial: string) {
+    setDupes([]); if (serial.trim().length < 3) return;
+    try { const r = await callAdminAction(findSerialMatches, { serial }); if (r.ok) setDupes(r.data); } catch { /* la búsqueda es solo un aviso */ }
+  }
+
+  // Totales de RAM y disco: lo que llegó, lo que queda y lo que sale.
+  const sum = (ps: Part[]) => ps.some(p => !p.capacityGb) ? null : ps.reduce((n, p) => n + (p.capacityGb ?? 0), 0);
+  const gb = (v: number | null, kind: "ram" | "storage") => v === null ? "sin identificar" : kind === "ram" ? `${v} GB` : capacityLabel(v);
+  const ram = parts.filter(p => p.kind === "ram"), disks = parts.filter(p => p.kind === "storage");
+  const kept = parts.filter(p => p.action !== "remove"), removed = parts.filter(p => p.action === "remove");
+  const allWork = [...work, ...(otherWork.trim() ? [otherWork.trim()] : [])];
+  const placeName = (id?: string) => id ? places.find(l => l.id === id)?.path ?? "—" : "Ubicación pendiente";
+  const lotName = lots.find(l => l.id === f.lot)?.lot_number;
+
+  function submit() {
+    if (!f.existing && !costPending && !/^\d{1,15}$/.test(f.cost)) { setCostError("Escriba el costo de adquisición en pesos enteros o marque «Costo pendiente» (0 solo si fue donación)."); document.getElementById("paso-identificacion")?.scrollIntoView(); return; }
     setCostError("");
-    void onReceive({ qrCode: qr, locationId: val("location"), condition: val("condition"), ...(val("lot") ? { lotId: val("lot") } : {}), ...(costPending ? { costPending: true } : val("cost") ? { costCop: val("cost") } : {}), ...(val("existing") ? { existingUnitId: val("existing") } : {}),
-      snapshot: { brand: val("brand"), model: val("model"), serial: val("serial"), source: val("source"), physical: val("physical"), screenInches: val("inches") ? Number(val("inches")) : null, screenType: val("screenType"), screenNotes: val("screenNotes"), powersOn: val("powers"), video: val("video"), apparentBattery: val("battery"), chargerReceived: val("charger"), components: parts.map(({ _k, ...part }) => { void _k; return part; }), notes: val("notes") } });
-  }} className="space-y-4 rounded-xl border border-border bg-white p-5 shadow-sm">
-    <div><h2 className="text-lg font-semibold">Recepción · {qr}</h2><p className="text-sm text-slate-600">Registre lo observado en 4 pasos. Deje vacío lo desconocido. La evidencia original se conserva aunque luego cambie la configuración.</p></div>
-    {template && <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm"><span>Datos copiados de <strong>{template.from}</strong>: marca, modelo, procedencia, costo, pantalla, ubicación y piezas. Revíselos; el serial, las pruebas y las observaciones quedan en blanco. Cada pieza recibirá su propio código nuevo.</span>{onBlank && <button type="button" className="rounded-lg border border-primary/40 px-3 py-1.5 font-medium text-primary hover:bg-primary/10" onClick={onBlank}>Empezar en blanco</button>}</div>}
+    void onReceive({
+      qrCode: qr, locationId: f.location, condition: f.condition, ...(f.lot ? { lotId: f.lot } : {}), ...(costPending ? { costPending: true } : f.cost ? { costCop: f.cost } : {}), ...(f.existing ? { existingUnitId: f.existing } : {}),
+      snapshot: {
+        brand: f.brand, model: f.model, serial: f.serial, source: f.source, physical: f.physical, screenInches: inches, screenType: f.screenType, screenNotes: f.screenNotes,
+        powersOn: f.powersOn, video: f.video, screenStatus: f.screenStatus, faults: f.faults, needsSkin: f.needsSkin, hasBattery: f.hasBattery, chargerReceived: f.charger, apparentBattery: "",
+        ...(cpu ? { cpu } : {}), ...(noRam && !ram.length ? { noRam: true } : {}), ...(noStorage && !disks.length ? { noStorage: true } : {}),
+        pendingWork: allWork, components: parts.map(cleanPart), notes: f.notes,
+      },
+    });
+  }
+
+  return <form onSubmit={e => { e.preventDefault(); submit(); }} className="space-y-4 rounded-xl border border-border bg-white p-5 shadow-sm">
+    <div><h2 className="text-lg font-semibold">Recepción · {qr}</h2><p className="text-sm text-slate-600">Registre lo observado. Deje «pendiente» lo que no sepa: nada de esto impide recibir un equipo dañado o incompleto. Las fotos son opcionales y se agregan desde la ficha.</p></div>
+    <nav aria-label="Pasos de la recepción" className="sticky top-0 z-10 -mx-2 flex gap-1 overflow-x-auto bg-white/95 px-2 py-2 text-xs backdrop-blur">{STEPS.map(([id, label], i) => <a key={id} href={`#paso-${id}`} className="shrink-0 rounded-full border border-border px-2.5 py-1 hover:bg-primary/10">{i + 1}. {label}</a>)}</nav>
+    {template && <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm"><span>Datos copiados de <strong>{template.from}</strong>: lote, marca, modelo, procesador, procedencia, costo, pantalla, ubicación y piezas. Revíselos; el serial, el estado de cada pieza, las pruebas y las observaciones quedan en blanco. Cada pieza recibirá su propio código nuevo.</span>{onBlank && <button type="button" className="rounded-lg border border-primary/40 px-3 py-1.5 font-medium text-primary hover:bg-primary/10" onClick={onBlank}>Empezar en blanco</button>}</div>}
     <fieldset disabled={disabled} className="space-y-4">
-      <section className={sectionClass}><Step n={1} title="¿Qué equipo es?" hint="Identificación y procedencia." /><div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-sm font-medium sm:col-span-2">Lote de compra<select name="lot" className={inputClass} defaultValue={template?.lotId ?? ""}><option value="">Compra individual (sin lote)</option>{lots.map(l => <option key={l.id} value={l.id}>{l.lot_number}{l.supplier_name ? ` · ${l.supplier_name}` : ""} · {l.received}/{l.expected} recibidos</option>)}</select><span className="mt-1 block text-xs font-normal text-slate-500">Si la etiqueta se imprimió para un lote, el equipo queda en ese lote aunque no lo elija.</span></label>
-      {[['brand','Marca'],['model','Modelo'],['serial','Serial (opcional)'],['source','Procedencia (opcional)'],['existing','STU de unidad ya recibida en Compras (opcional)']].map(([name, label]) => <label key={name} className="text-sm font-medium">{label}<input className={inputClass} name={name} defaultValue={name === 'brand' || name === 'model' || name === 'source' ? text(name) : ''} /></label>)}
-      <div className="text-sm font-medium"><label>Costo de adquisición COP<input className={inputClass} name="cost" inputMode="numeric" disabled={costPending} defaultValue={template?.costCop ?? ''} placeholder={costPending ? "Pendiente" : "0 solo si fue donación"} /></label>
-        <label className="mt-1 flex items-center gap-2 font-normal"><input type="checkbox" checked={costPending} onChange={e => setCostPending(e.target.checked)} />Costo pendiente (aún no se conoce)</label></div>
+      <section className={sectionClass}><Step n={1} id="identificacion" title="Identificación y compra" hint="El STU es la identidad del equipo; el serial del fabricante es un dato más." /><div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-sm font-medium sm:col-span-2">Lote de compra<select name="lot" className={inputClass} value={f.lot} onChange={e => set("lot")(e.target.value)}><option value="">Compra individual (sin lote)</option>{lots.map(l => <option key={l.id} value={l.id}>{l.lot_number}{l.supplier_name ? ` · ${l.supplier_name}` : ""} · {l.received}/{l.expected} recibidos</option>)}</select><span className="mt-1 block text-xs font-normal text-slate-500">Si la etiqueta se imprimió para un lote, el equipo queda en ese lote aunque no lo elija.</span></label>
+        <label className="text-sm font-medium">Marca<input className={inputClass} name="brand" value={f.brand} onChange={e => set("brand")(e.target.value)} /></label>
+        <label className="text-sm font-medium">Modelo<input className={inputClass} name="model" value={f.model} onChange={e => set("model")(e.target.value)} /></label>
+        <label className="text-sm font-medium">Serial (opcional)<input className={inputClass} name="serial" value={f.serial} onChange={e => set("serial")(e.target.value)} onBlur={e => void checkSerial(e.target.value)} /></label>
+        <label className="text-sm font-medium">Procedencia (opcional)<input className={inputClass} name="source" value={f.source} onChange={e => set("source")(e.target.value)} /></label>
+        {dupes.length > 0 && <p role="alert" className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900 sm:col-span-2">Ese serial ya existe en {dupes.map((d, i) => <span key={d.id}>{i ? ", " : ""}<Link className="font-semibold underline" href={`/admin/taller?unit=${d.id}`} target="_blank">{d.unit_code}</Link></span>)}. Revise si es el mismo equipo antes de seguir.</p>}
+        <div className="text-sm font-medium"><label>Costo de adquisición COP<input className={inputClass} name="cost" inputMode="numeric" disabled={costPending} value={costPending ? "" : f.cost} onChange={e => set("cost")(e.target.value)} placeholder={costPending ? "Pendiente" : "0 solo si fue donación"} /></label>
+          <label className="mt-1 flex items-center gap-2 font-normal"><input type="checkbox" checked={costPending} onChange={e => setCostPending(e.target.checked)} />Costo pendiente (aún no se conoce)</label></div>
+        <label className="text-sm font-medium">STU de unidad ya recibida en Compras (opcional)<input className={inputClass} name="existing" value={f.existing} onChange={e => set("existing")(e.target.value)} /></label>
+        <label className="text-sm font-medium">Estado físico<select name="physical" className={inputClass} value={f.physical} onChange={e => set("physical")(e.target.value)}><option value="unknown">Pendiente de revisar</option><option value="perfect">Perfecto</option><option value="good">Bueno</option><option value="fair">Regular</option><option value="bad">Malo</option></select></label>
+        <label className="text-sm font-medium">Clasificación general<select name="condition" className={inputClass} value={f.condition} onChange={e => set("condition")(e.target.value)}><option value="good">Bueno</option><option value="fair">Regular</option><option value="bad">Malo (luego se decide su destino)</option></select></label>
+        {three("needsSkin", "¿Necesita skin?", f.needsSkin, set("needsSkin"))}
       </div></section>
-      <section className={sectionClass}><Step n={2} title="¿En qué estado llegó?" hint="Estado físico, pantalla y funcionamiento." /><div className="grid gap-3 sm:grid-cols-2">
-      <label className="text-sm font-medium">Estado físico<select name="physical" className={inputClass} defaultValue="unknown"><option value="unknown">Sin comprobar</option><option value="perfect">Perfecto</option><option value="good">Bueno</option><option value="bad">Malo</option></select></label>
-      <label className="text-sm font-medium">Clasificación preliminar<select name="condition" className={inputClass}><option value="good">Bueno</option><option value="fair">Regular</option><option value="bad">Malo → bodega</option></select></label>
-      <label className="text-sm font-medium">Pantalla (pulgadas)<Pick name="inches" label="Pantalla (pulgadas)" className={inputClass} value={typeof t.screenInches === "number" ? t.screenInches : null} options={screenInchOptions} empty="Sin comprobar" show={o => `${o}"`} onPick={() => undefined} /></label>
-      <label className="text-sm font-medium">Tipo de pantalla<select name="screenType" className={inputClass} defaultValue={text("screenType") || "unknown"}><option value="unknown">Sin comprobar</option>{screenTypeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}{text("screenType") === "special" && <option value="special">Especial</option>}</select></label>
-      <label className="text-sm font-medium">Observaciones de pantalla<input name="screenNotes" defaultValue={text("screenNotes")} className={inputClass} /></label>
-      {[["powers","Prende"],["video","Da video"]].map(([name,label]) => <label key={name} className="text-sm font-medium">{label}<select name={name} defaultValue="unchecked" className={inputClass}><option value="unchecked">Sin comprobar</option><option value="yes">Sí</option><option value="no">No</option></select></label>)}
-      <label className="text-sm font-medium">Batería aparente (provisional)<input name="battery" className={inputClass} /></label>
-      <label className="text-sm font-medium">Cargador recibido<select name="charger" defaultValue="unchecked" className={inputClass}><option value="unchecked">Sin comprobar</option><option value="yes">Sí</option><option value="no">No</option><option value="not_applicable">No aplica</option></select></label>
+
+      <section className={sectionClass}><Step n={2} id="procesador" title="Procesador" hint="Elija de las listas. Si solo sabe la familia, queda parcial; si no se puede ver, pendiente." />
+        <CpuPicker value={cpu} catalog={catalog} onChange={setCpu} /></section>
+
+      <section className={sectionClass}><Step n={3} id="diagnostico" title="Diagnóstico básico de ingreso" hint="Solo lo que se ve al recibir. Las pruebas completas se hacen en Revisión." /><div className="grid gap-3 sm:grid-cols-2">
+        {three("powers", "Prende", f.powersOn, set("powersOn"))}
+        <label className="text-sm font-medium">Estado de pantalla<select name="screenStatus" value={f.screenStatus} onChange={e => set("screenStatus")(e.target.value)} className={inputClass}><option value="unchecked">Pendiente de comprobar</option><option value="ok">Buen estado</option><option value="fault">Presenta falla</option></select></label>
+        {three("video", "Da video", f.video, set("video"))}
+        <label className="text-sm font-medium">Cargador recibido<select name="charger" value={f.charger} onChange={e => set("charger")(e.target.value)} className={inputClass}><option value="unchecked">Pendiente de comprobar</option><option value="yes">Sí</option><option value="no">No</option><option value="not_applicable">No aplica</option></select></label>
+        <label className="text-sm font-medium">Pantalla (pulgadas)<Pick name="inches" label="Pantalla (pulgadas)" className={inputClass} value={inches} options={screenInchOptions} empty="Sin comprobar" show={o => `${o}"`} onPick={v => setInches(v ? Number(v) : null)} /></label>
+        <label className="text-sm font-medium">Tipo de pantalla<select name="screenType" className={inputClass} value={f.screenType} onChange={e => set("screenType")(e.target.value)}><option value="unknown">Sin comprobar</option>{screenTypeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}{f.screenType === "special" && <option value="special">Especial</option>}</select></label>
+        <label className="text-sm font-medium sm:col-span-2">Fallas visibles o conocidas<textarea name="faults" rows={2} maxLength={2000} value={f.faults} onChange={e => set("faults")(e.target.value)} className={inputClass} placeholder="Ej.: golpe en la esquina, tecla suelta" /></label>
+        <label className="text-sm font-medium sm:col-span-2">Observaciones de pantalla<input name="screenNotes" value={f.screenNotes} onChange={e => set("screenNotes")(e.target.value)} className={inputClass} /></label>
+        <div className="text-sm font-medium sm:col-span-2">Trabajos pendientes<div className="mt-1 flex flex-wrap gap-2">{pendingWorkPresets.map(w => <button type="button" key={w} aria-pressed={work.includes(w)} onClick={() => toggleWork(w)} className={`rounded-full border px-3 py-1 font-normal ${work.includes(w) ? "border-primary bg-primary text-white" : "border-border bg-white"}`}>{w}</button>)}</div>
+          <input aria-label="Otro trabajo pendiente" className={inputClass} maxLength={200} placeholder="Otro trabajo (opcional)" value={otherWork} onChange={e => setOtherWork(e.target.value)} /></div>
       </div></section>
-      <section className={sectionClass}><Step n={3} title="Piezas que trae instaladas" hint="RAM, disco, cargador, batería, pantalla, ratón, forro o teclado que llegan con el equipo (no cuentan como repuesto). Cada pieza recibe su propio código y su etiqueta QR." /><div className="space-y-2">{parts.map((part, i) => <div key={part._k} className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-white p-3">
-        <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-sm font-semibold text-primary">{partKindNames[part.kind]} #{i + 1}</span>
-        {part.kind === "ram" && <>
-          <Pick label="Capacidad GB" className={smallInput} value={part.capacityGb} options={ramCapacityOptions} empty="Capacidad desconocida" show={o => `${o} GB`} onPick={v => update(i, { capacityGb: v ? Number(v) : null })} />
-          <Pick label="Generación RAM" className={smallInput} value={part.generation} options={ramGenerationOptions} empty="DDR desconocida" onPick={v => update(i, { generation: (v || undefined) as Part["generation"] })} />
-          <Pick label="Formato" className={smallInput} value={part.formFactor} options={ramFormatOptions} empty="Formato desconocido" onPick={v => update(i, { formFactor: v })} /></>}
-        {part.kind === "storage" && <>
-          <Pick label="Capacidad GB" className={smallInput} value={part.capacityGb} options={storageCapacityOptions} empty="Capacidad desconocida" show={o => capacityLabel(Number(o))} onPick={v => update(i, { capacityGb: v ? Number(v) : null })} />
-          <Pick label="Tecnología disco" className={smallInput} value={part.technology} options={storageTechnologyOptions} empty="Tecnología desconocida" onPick={v => update(i, { technology: (v || undefined) as Part["technology"] })} />
-          <Pick label="Interfaz disco" className={smallInput} value={part.interface} options={storageInterfaceOptions} empty="Interfaz desconocida" onPick={v => update(i, { interface: (v || undefined) as Part["interface"] })} />
-          <Pick label="Formato" className={smallInput} value={part.formFactor} options={storageFormatOptions} empty="Formato desconocido" onPick={v => update(i, { formFactor: v })} /></>}
-        {part.kind === "charger" && <>
-          <Pick label="Voltaje (V)" className={smallInput} value={part.voltage} options={chargerVoltageOptions} empty="Voltaje desconocido" show={o => `${o} V`} onPick={v => update(i, { voltage: v ? Number(v) : null })} />
-          <Pick label="Corriente (A)" className={smallInput} value={part.current} options={chargerCurrentOptions} empty="Corriente desconocida" show={o => `${o} A`} onPick={v => update(i, { current: v ? Number(v) : null })} />
-          <Pick label="Potencia (W)" className={smallInput} value={part.watts} options={chargerWattsOptions} empty="Potencia desconocida" show={o => `${o} W`} onPick={v => update(i, { watts: v ? Number(v) : null })} /></>}
-        {descriptiveKinds.includes(part.kind) && <input aria-label="Descripción" className={`w-72 ${smallInput}`} placeholder="Opcional: ej. batería 6 celdas, mouse inalámbrico" defaultValue={part.notes ?? ""} onChange={e => update(i, { notes: e.target.value })} />}
-        <button type="button" className="ml-auto rounded-lg px-2 py-1 text-sm text-red-700 hover:bg-red-50" onClick={() => setParts(v => v.filter((_, j) => i !== j))}>Quitar fila</button>
-      </div>)}<div className="flex flex-wrap gap-2">{partKinds.map(kind => <button type="button" key={kind} className="rounded-lg border-2 border-dashed border-primary/40 px-3 py-2 font-medium text-primary hover:bg-primary/5" onClick={() => setParts(v => [...v, { kind, _k: nextKey++ }])}>Agregar {kind === "ram" ? "RAM" : partKindNames[kind].toLowerCase()}</button>)}</div></div>
+
+      <section className={sectionClass}><Step n={4} id="ram" title="Memorias RAM" hint="Una fila por módulo. Conservar es lo predeterminado; retirar la pasa al inventario de piezas." />
+        <div className="space-y-2">{rows(["ram"])}</div>
+        <div className="flex flex-wrap items-center gap-3"><button type="button" className="rounded-lg border-2 border-dashed border-primary/40 px-3 py-2 font-medium text-primary hover:bg-primary/5" onClick={() => { setNoRam(false); add("ram"); }}>Agregar RAM</button>
+          {!ram.length && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={noRam} onChange={e => setNoRam(e.target.checked)} />Llegó sin memoria RAM</label>}</div>
+        {ram.length > 0 && <p className="text-sm">Llegó con <strong>{gb(sum(ram), "ram")}</strong> · queda instalada <strong>{gb(sum(ram.filter(p => p.action !== "remove")), "ram")}</strong> · se retira <strong>{gb(sum(ram.filter(p => p.action === "remove")), "ram")}</strong></p>}
       </section>
-      <section className={sectionClass}><Step n={4} title="¿Dónde queda y algo más?" hint="Ubicación física y observaciones." /><div className="grid gap-3 sm:grid-cols-2">
-      <label className="text-sm font-medium">Ubicación física<select name="location" required defaultValue={template?.locationId ?? ""} className={inputClass}><option value="">Seleccione</option>{locationChoices(locations).map(l => <option key={l.id} value={l.id}>{l.path}</option>)}</select></label>
-      <label className="text-sm font-medium sm:col-span-2">Observaciones<textarea name="notes" maxLength={4000} rows={2} className={inputClass} /></label></div></section>
+
+      <section className={sectionClass}><Step n={5} id="almacenamiento" title="Almacenamiento" hint="Tecnología, formato e interfaz son datos distintos: un M.2 puede ser SATA o NVMe." />
+        <div className="space-y-2">{rows(["storage"])}</div>
+        <div className="flex flex-wrap items-center gap-3"><button type="button" className="rounded-lg border-2 border-dashed border-primary/40 px-3 py-2 font-medium text-primary hover:bg-primary/5" onClick={() => { setNoStorage(false); add("storage"); }}>Agregar disco</button>
+          {!disks.length && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={noStorage} onChange={e => setNoStorage(e.target.checked)} />Llegó sin almacenamiento</label>}</div>
+      </section>
+
+      <section className={sectionClass}><Step n={6} id="bateria" title="Batería" hint="No se piden salud ni ciclos: eso se mide después." />
+        <label className="text-sm font-medium">¿Llegó con batería?<select aria-label="¿Llegó con batería?" value={f.hasBattery} onChange={e => battery(e.target.value)} className={inputClass}><option value="unchecked">Pendiente de comprobar</option><option value="yes">Sí</option><option value="no">No</option></select></label>
+        <div className="space-y-2">{rows(["battery"])}</div>
+        {f.hasBattery === "no" && <p className="text-sm text-slate-600">Se anotó «Instalar batería» en trabajos pendientes; puede quitarlo en el paso 3.</p>}
+      </section>
+
+      <section className={sectionClass}><Step n={7} id="otras" title="Otras piezas que trae" hint="Cargador, pantalla, teclado, ratón, forro… Cada pieza recibe su propio código." />
+        <div className="space-y-2">{rows(partKinds.filter(k => k !== "ram" && k !== "storage" && k !== "battery"))}</div>
+        <div className="flex flex-wrap gap-2">{partKinds.filter(k => k !== "ram" && k !== "storage" && k !== "battery").map(kind => <button type="button" key={kind} className="rounded-lg border-2 border-dashed border-primary/40 px-3 py-2 font-medium text-primary hover:bg-primary/5" onClick={() => add(kind)}>Agregar {partKindNames[kind].toLowerCase()}</button>)}</div>
+      </section>
+
+      <section className={sectionClass}><Step n={8} id="ubicacion" title="Ubicación y observaciones" /><div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-sm font-medium">Ubicación física<select name="location" required value={f.location} onChange={e => set("location")(e.target.value)} className={inputClass}><option value="">Seleccione</option>{places.map(l => <option key={l.id} value={l.id}>{l.path}</option>)}</select></label>
+        <label className="text-sm font-medium sm:col-span-2">Observaciones<textarea name="notes" maxLength={4000} rows={2} value={f.notes} onChange={e => set("notes")(e.target.value)} className={inputClass} /></label></div></section>
+
+      <section className={`${sectionClass} bg-white`} aria-labelledby="paso-resumen-titulo"><div id="paso-resumen" className="scroll-mt-24"><h3 id="paso-resumen-titulo" className="font-semibold">9. Resumen antes de confirmar</h3></div>
+        <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+          <dt className="text-slate-500">Equipo</dt><dd>{qr} · {[f.brand, f.model].filter(Boolean).join(" ") || "Marca y modelo pendientes"}{f.serial && ` · serial ${f.serial}`}</dd>
+          <dt className="text-slate-500">Compra</dt><dd>{lotName ?? "Compra individual"} · costo {costPending ? "pendiente" : f.cost ? `$ ${Number(f.cost).toLocaleString("es-CO")}` : "sin escribir"}</dd>
+          <dt className="text-slate-500">Procesador</dt><dd>{cpuLabel(cpu, catalog)}</dd>
+          <dt className="text-slate-500">Diagnóstico</dt><dd>Prende: {({ yes: "sí", no: "no", unchecked: "pendiente" } as Record<string, string>)[f.powersOn]} · pantalla: {({ ok: "bien", fault: "con falla", unchecked: "pendiente" } as Record<string, string>)[f.screenStatus]}{f.faults && ` · ${f.faults}`}</dd>
+          <dt className="text-slate-500">Llegó con</dt><dd>{parts.length ? parts.map(p => partKindNames[p.kind] + (p.capacityGb ? ` ${p.kind === "ram" ? `${p.capacityGb} GB` : capacityLabel(p.capacityGb)}` : "")).join(", ") : "Sin piezas registradas"}{noRam && !ram.length && " · sin RAM"}{noStorage && !disks.length && " · sin disco"}</dd>
+          <dt className="text-slate-500">Se conserva</dt><dd>{kept.length ? kept.map(p => partKindNames[p.kind]).join(", ") : "Nada"}</dd>
+          <dt className="text-slate-500">Se retira</dt><dd>{removed.length ? removed.map(p => `${partKindNames[p.kind]} → ${placeName(p.locationId)}${p.qrCode ? ` (${p.qrCode})` : ""}`).join("; ") : "Nada"}</dd>
+          <dt className="text-slate-500">Queda con</dt><dd>RAM {ram.length ? gb(sum(ram.filter(p => p.action !== "remove")), "ram") : noRam ? "0 GB" : "sin registrar"} · disco {disks.filter(p => p.action !== "remove").length ? gb(sum(disks.filter(p => p.action !== "remove")), "storage") : disks.length || noStorage ? "ninguno" : "sin registrar"} · batería {f.hasBattery === "yes" ? (parts.some(p => p.kind === "battery" && p.action !== "remove") ? "instalada" : "retirada") : f.hasBattery === "no" ? "no tiene" : "pendiente"}</dd>
+          <dt className="text-slate-500">Ubicación</dt><dd>{f.location ? placeName(f.location) : <span className="text-red-700">Falta elegir</span>}</dd>
+          <dt className="text-slate-500">Pendientes</dt><dd>{allWork.length ? allWork.join(", ") : "Ninguno"}</dd>
+        </dl>
+        <p className="text-xs text-slate-600">Nada se mueve hasta confirmar. Al confirmar se asigna el QR, se crean los códigos de las piezas y las retiradas pasan al inventario en una sola operación; se registran su usuario, la fecha y la hora.</p>
+      </section>
       {costError && <p role="alert" className="text-sm font-medium text-red-700">{costError}</p>}
-      <p className="text-sm text-slate-600">Si enlaza una unidad de Compras se conservan su costo y su STU. Tras guardar podrá adjuntar fotos privadas a la ficha.</p>
       <button className="w-full rounded-lg bg-primary px-4 py-3 text-base font-semibold text-white shadow hover:opacity-90 disabled:opacity-50 sm:w-auto" type="submit">Registrar y asignar QR</button>
     </fieldset>
   </form>;

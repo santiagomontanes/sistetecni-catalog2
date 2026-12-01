@@ -7,9 +7,16 @@ import { validateWorkshopCommand } from "@/lib/workshop/validation";
 import { partKinds, labelKindFromCode, labelKindName } from "@/lib/workshop/partKinds";
 import { MAX_CELLS, planSheets, sheetCellFit, sheetGeometry } from "@/lib/workshop/sheetTemplate";
 import { buildLabelsPdf, buildLabelsPdfGroups, buildSheetLabelsPdf, type SheetLabel, CAPTION_MAX, type LabelGroup, LABEL_PRESETS, QR_CM_MAX, QR_CM_MIN, type LabelSpec } from "@/lib/workshop/labelsPdf";
-import type { OpenLot, WorkshopData, WorkshopResult, WorkshopUnit } from "@/lib/workshop/types";
+import type { CpuEntry, OpenLot, WorkshopData, WorkshopResult, WorkshopUnit } from "@/lib/workshop/types";
 
 const messages: Record<string, string> = {
+  workshop_cpu_invalid: "El procesador no coincide con el catálogo. Elija de las listas o márquelo como pendiente.",
+  workshop_cpu_family_missing: "Esa familia no existe en el catálogo. Agréguela primero.",
+  workshop_cpu_generation_invalid: "Elija una generación válida para esa familia.",
+  workshop_cpu_duplicate: "Ese procesador ya está en el catálogo.",
+  workshop_part_fixed_cannot_remove: "Una pieza soldada o integrada no se puede retirar en la recepción.",
+  workshop_part_installation_invalid: "Indique cómo está montada la pieza.",
+  workshop_part_action_invalid: "Indique si la pieza se conserva o se retira.",
   workshop_lot_mismatch: "Esa etiqueta se imprimió para otro lote. Elija ese lote o use otra etiqueta.",
   workshop_lot_closed: "El lote está cerrado. Un administrador puede reabrirlo en Lotes y remates.",
   workshop_lot_missing: "El lote ya no existe. Recargue la página.",
@@ -261,5 +268,39 @@ export async function listOpenLots(input: { accessToken: unknown }): Promise<Wor
     const { data, error } = await client.rpc("erp_auction_lots_open");
     if (error) throw new Error(error.message);
     return { ok: true, data: (data ?? []) as OpenLot[] };
+  } catch (error) { return failure(error); }
+}
+
+// Catálogo de procesadores: lo leen quienes ven inventario; solo el administrador lo amplía o desactiva entradas.
+export async function listCpuCatalog(input: { accessToken: unknown }): Promise<WorkshopResult<CpuEntry[]>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.read");
+    const { data, error } = await client.from("workshop_cpu_catalog").select("id,manufacturer,family,model,generation,generations,active").order("manufacturer").order("family").order("model", { nullsFirst: true }).limit(2000);
+    if (error) throw new Error(error.message);
+    return { ok: true, data: (data ?? []) as CpuEntry[] };
+  } catch (error) { return failure(error); }
+}
+const cpuSave = z.union([
+  z.object({ id: z.string().uuid(), active: z.boolean() }),
+  z.object({ manufacturer: z.string().trim().min(2).max(40), family: z.string().trim().min(1).max(60), model: z.string().trim().min(1).max(80), generation: z.number().int().min(1).max(99).optional() }),
+  z.object({ manufacturer: z.string().trim().min(2).max(40), family: z.string().trim().min(1).max(60), generations: z.array(z.number().int().min(1).max(99)).max(40) }),
+]);
+export async function saveCpuCatalog(input: { accessToken: unknown; entry: unknown }): Promise<WorkshopResult<{ id: string }>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "users.manage");
+    const entry = cpuSave.parse(input.entry);
+    const { data, error } = await client.rpc("erp_workshop_cpu_save", { p_payload: entry });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: data as { id: string } };
+  } catch (error) { return failure(error); }
+}
+// Posibles duplicados de serial antes de recibir: se muestran para revisar el equipo existente, no bloquean por sí solos.
+export async function findSerialMatches(input: { accessToken: unknown; serial: string }): Promise<WorkshopResult<{ id: string; unit_code: string; asset_kind: string; status: string; installed_in_unit_id: string | null }[]>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.read");
+    const serial = z.string().trim().min(3).max(150).parse(input.serial);
+    const { data, error } = await client.rpc("erp_workshop_serial_matches", { p_serial: serial });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: data ?? [] };
   } catch (error) { return failure(error); }
 }

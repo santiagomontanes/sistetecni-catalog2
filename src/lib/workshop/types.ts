@@ -28,3 +28,6 @@ export interface WorkshopData {
   qr: { code: string; state: "free" | "assigned" | "void"; unit_id: string | null } | null;
 }
 export type WorkshopResult<T> = { ok: true; data: T } | { ok: false; error: string; message: string };
+
+// Catálogo de procesadores: sin «model» es una familia (con sus generaciones válidas, si aplican); con «model» es un procesador concreto.
+export interface CpuEntry { id: string; manufacturer: string; family: string; model: string | null; generation: number | null; generations: number[]; active: boolean }

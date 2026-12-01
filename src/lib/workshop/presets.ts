@@ -17,3 +17,10 @@ export const chargerCurrentOptions = [2, 2.31, 3.25, 3.42, 4.62, 6.15] as const;
 export const chargerWattsOptions = [30, 45, 65, 90, 120, 135] as const;
 
 export const capacityLabel = (gb: number) => (gb >= 1000 ? `${gb / 1000} TB` : `${gb} GB`);
+
+// Velocidades JEDEC habituales (MT/s); la RAM puede quedar sin velocidad si no se ve en la etiqueta.
+export const ramSpeedOptions = [800, 1066, 1333, 1600, 1866, 2133, 2400, 2666, 2933, 3200, 4800, 5200, 5600] as const;
+export const installationOptions = [{ value: "removable", label: "Extraíble" }, { value: "soldered", label: "Soldada" }, { value: "integrated", label: "Integrada" }, { value: "unknown", label: "Sin identificar" }] as const;
+export const partConditionOptions = [{ value: "untested", label: "Pendiente de probar" }, { value: "functional", label: "Funciona" }, { value: "defective", label: "Presenta falla" }] as const;
+// Trabajos que se suelen anotar al recibir; se puede escribir cualquier otro.
+export const pendingWorkPresets = ["Instalar batería", "Instalar RAM", "Instalar disco", "Cambiar pantalla", "Cambiar teclado", "Revisar bisagras", "Colocar skin", "Limpieza interna"] as const;

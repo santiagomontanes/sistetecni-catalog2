@@ -60,3 +60,14 @@ test("part_review: exige anotación al cambiar o corregir y el dato real al corr
   assert.throws(() => validateWorkshopCommand("part_review", { ...base, verdict: "replaced" }));
   assert.throws(() => validateWorkshopCommand("part_review", { ...base, ...component, verdict: "corrected", note: "x y z", attributes: { otro: 1 } }));
 });
+
+test("recepción ampliada: pieza soldada no se retira; etiqueta y ubicación propias solo al retirar; procesador por estados", () => {
+  const base = { qrCode: "STU-000001", locationId: "00000000-0000-4000-8000-000000000001", condition: "good", costPending: true };
+  const snap = (components: unknown[], extra: Record<string, unknown> = {}) => ({ physical: "fair", screenType: "unknown", powersOn: "no", video: "unchecked", chargerReceived: "unchecked", components, ...extra });
+  assert.throws(() => validateWorkshopCommand("receive", { ...base, snapshot: snap([{ kind: "ram", installation: "soldered", action: "remove" }]) }));
+  assert.throws(() => validateWorkshopCommand("receive", { ...base, snapshot: snap([{ kind: "ram", action: "keep", qrCode: "STUM-0001" }]) }));
+  assert.ok(validateWorkshopCommand("receive", { ...base, snapshot: snap([{ kind: "ram", capacityGb: 4, installation: "soldered" }, { kind: "ram", capacityGb: 4, action: "remove", qrCode: "STUM-0001", condition: "defective" }]) }));
+  assert.ok(validateWorkshopCommand("receive", { ...base, snapshot: snap([], { cpu: { status: "partial", manufacturer: "Intel", family: "Core i5" }, hasBattery: "no", pendingWork: ["Instalar batería"], noRam: true }) }));
+  assert.throws(() => validateWorkshopCommand("receive", { ...base, snapshot: snap([], { cpu: { status: "identified" } }) }), "identificado exige la fila del catálogo");
+  assert.throws(() => validateWorkshopCommand("receive", { ...base, snapshot: snap([], { pendingWork: Array(21).fill("Algo") }) }));
+});
