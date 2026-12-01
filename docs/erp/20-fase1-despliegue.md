@@ -80,3 +80,17 @@ En la aplicación: abrir Taller → Fase 1 (panel visible), escanear una etiquet
 | Pérdida o corrupción de datos | Restaurar el respaldo de §2.2 (último recurso; implica perder lo registrado después). |
 
 Las fotos de borradores cancelados se borran al cancelar; si alguna quedara (fallo de red), `erp_draft_photos_to_purge()` las lista y la próxima cancelación las limpia.
+
+## 7. Registro del despliegue a PRODUCCIÓN (2026-12-01, autorizado por el dueño)
+
+| Paso | Resultado |
+|---|---|
+| Estado previo | 74 migraciones, última `20261119010000` (igual al estado validado) |
+| Respaldo | `~/respaldos-fase1/prod-antes-fase1-20261201-181121.dump` (pg_dump 17, esquemas public, storage, auth, supabase_migrations; 103 tablas con datos; `pg_restore --list` correcto) |
+| Ensayo | Respaldo restaurado en local + 8 migraciones: sin errores; 0 de 65 tablas previas cambiaron; RLS en las 7 nuevas; nada nuevo para anon. Copia borrada después. |
+| Aplicación | 8 migraciones en orden por el pooler IPv4 (`aws-1-us-east-1`), cada una en su transacción, registradas en `supabase_migrations.schema_migrations` → 82, última `20261203020000` |
+| Verificación | 0 tablas previas con conteo distinto; RLS en las nuevas; 0 funciones nuevas ejecutables por anon; buckets privados; taller activo; API REST expone las tablas nuevas |
+| Código | `main` → `4753721` (árbol idéntico a `fb3ac97`, probado); Vercel Production **Ready**, alias `https://sistetecni.com` |
+| Humo | /, /catalog, /admin/login, /admin/taller, /admin/remates → 200; APIs nuevas sin sesión → 403 |
+
+Recuperación: §6 (redeploy del commit anterior en Vercel, o restaurar `pg_restore` del respaldo como último recurso).
