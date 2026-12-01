@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { callAdminAction } from "@/lib/callAdminAction";
-import { createWorkshopLabelsJobPdf, type LabelsJobResult } from "@/app/admin/taller/actions";
+import { createWorkshopLabelsJobPdf, markPrintJob, type LabelsJobResult } from "@/app/admin/taller/actions";
+import PrintJobStatus from "./PrintJobStatus";
 import SheetPicker, { loadSheetTemplate, type SheetChoice } from "./SheetPicker";
 import { DEFAULT_SHEET } from "@/lib/workshop/sheetTemplate";
 import { sizes, captions, pdfUrl, labelKinds, labelKindName, kindExample, defaultSizeFor, type LabelKind, type LabelSizeId } from "./labelOptions";
@@ -22,7 +23,7 @@ const blank = (id: number, over: Partial<Line> = {}): Line => ({ id, mode: "new"
 export default function LabelsJob({ enabled, isAdmin, onDone }: { enabled: boolean; isAdmin: boolean; onDone: () => void }) {
   const next = useRef(3);
   const [lines, setLines] = useState<Line[]>([blank(1, { kind: "computer", size: "medium", caption: "Equipo" }), blank(2, { kind: "ram", size: "ram" })]);
-  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [jobsKey, setJobsKey] = useState(0);
   const [pdf, setPdf] = useState<{ url: string; info: LabelsJobResult }>();
   const frame = useRef<HTMLIFrameElement>(null); const current = useRef<string | undefined>(undefined);
   useEffect(() => () => { if (current.current) URL.revokeObjectURL(current.current); }, []);
@@ -47,7 +48,7 @@ export default function LabelsJob({ enabled, isAdmin, onDone }: { enabled: boole
       if (!result.ok) { setError(result.message); return; }
       if (current.current) URL.revokeObjectURL(current.current);
       const url = pdfUrl(result.data.pdfBase64); current.current = url;
-      setPdf({ url, info: { ...result.data, pdfBase64: "" } }); onDone();
+      setPdf({ url, info: { ...result.data, pdfBase64: "" } }); setJobsKey(k => k + 1); onDone();
     } catch { setError("No se pudo generar el PDF. Si reservó números, aparecen en «Lotes anteriores» para reimprimir."); }
     finally { setBusy(false); }
   }
@@ -89,10 +90,11 @@ export default function LabelsJob({ enabled, isAdmin, onDone }: { enabled: boole
       {format === "sheet" && <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">Al imprimir elija <strong>tamaño real / escala 100 %</strong> (no «ajustar a la página»); si no, las etiquetas se corren de la cuadrícula. Pruebe primero en papel común con «bordes guía».</p>}
       <ul className="list-disc pl-5 text-sm text-slate-700">{pdf.info.lines.map((x, i) => <li key={i}>{x.count} · {x.label}</li>)}</ul>
       <div className="flex flex-wrap gap-2">
-        <button className={button} onClick={() => frame.current?.contentWindow?.print()}>Imprimir</button>
+        <button className={button} onClick={() => { if (pdf.info.jobId) void callAdminAction(markPrintJob, { id: pdf.info.jobId, step: "requested" as const }).then(() => setJobsKey(k => k + 1)).catch(() => undefined); frame.current?.contentWindow?.print(); }}>Imprimir</button>
         <a className={button} href={pdf.url} download="etiquetas-hoja-combinada.pdf">Descargar PDF</a>
         <a className={button} href={pdf.url} target="_blank" rel="noreferrer">Abrir en otra pestaña</a>
       </div>
+      <PrintJobStatus jobId={pdf.info.jobId} refreshKey={jobsKey} />
       <iframe ref={frame} title="Vista previa de la hoja combinada" src={pdf.url} className="h-[70vh] w-full rounded border" />
     </div>}
   </div>;

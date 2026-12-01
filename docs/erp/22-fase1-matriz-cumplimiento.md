@@ -151,6 +151,9 @@ Fecha: 2026-12-01. Rama `fix/entrada-unica-taller`. Compara `promp nuevo sistema
 | Estación y sesión en cada evento (no se inventan en el pasado) | ✅ | triggers en `workshop_events`, `auction_lot_events`, `inventory_movements`; S, E (historial) |
 | Restricciones opcionales por ubicación | ✅ | `allowed_kinds`, `erp_workshop_location_rules`; S, E |
 | Costos de despiece (histórico intacto, residual, sin exceder ni repetir, sin asientos) | ✅ | `unit_cost_allocations`, doc 23; S (ejemplo 200.000), E |
-| Instrucciones de arranque local, celular HTTPS, cámara, lector USB, impresión a tamaño real | 🟡 | doc 24 (HTTPS en red no ejecutado aquí) |
+| Instrucciones de arranque local, celular HTTPS, cámara, lector USB, impresión a tamaño real | ✅ / 🟡 | doc 24; HTTPS por IP de la red, contexto seguro y cámara verificados (`prove-lan-camera.mjs`, 6/6); celular físico, lector e impresora: 🟡 en el local |
+| Trabajos de impresión: responsable, composición y estado (generado → enviado → confirmado/fallido) | ✅ | `label_print_jobs`, `PrintJobStatus.tsx`; S impresión, E integral |
 
-Pruebas: SQL 58/58, unitarias 534/534, E2E 36/36, migraciones 25/25. Pendientes reales que quedan: los puntos 5–8 de la sección 5, salvo los resueltos aquí (1, 3, 4 y 5).
+Pruebas finales: SQL 59/59, unitarias 534/534, E2E 36/36 (una prueba de Asistencia, módulo no modificado, falló una vez por tiempo en la suite completa y pasó aislada y en la repetición completa), migraciones sobre el ERP anterior 27/27.
+
+**Estado de los pendientes de la sección 5:** 1 soportes ✅ · 2 estado de impresión ✅ · 3 compresión ✅ · 4 estación/sesión en cada evento ✅ · 5 restricciones de ubicación ✅ · 6 hardware 🟡 (doc 21 y 24) · 7 política contable del despiece: decisión tuya (doc 23 §4) · 8 sin push ni despliegue, por instrucción.

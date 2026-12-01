@@ -14,6 +14,7 @@
     "test:operational:crossrepo": "node --test scripts/operational/cross-repo.integration.mjs",
     "test:fase1:sql": "node --test tests/sql/*.test.mjs",
     "test:fase1:migraciones": "node scripts/operational/verify-fase1-migrations.mjs",
+    "test:fase1:celular-red": "node scripts/operational/prove-lan-camera.mjs",
     "test:fase1:e2e": "playwright test tests/e2e/fase1.spec.ts tests/e2e/workshop.spec.ts",
     "test:operational:scheduler": "node scripts/operational/scheduler-local-proof.mjs",
     "jobs:check": "node scripts/operational/run-jobs.mjs --check",

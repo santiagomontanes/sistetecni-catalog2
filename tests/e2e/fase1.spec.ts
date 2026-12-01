@@ -80,6 +80,13 @@ test("FASE 1 integral: lote heterogéneo, hoja mixta, celular vinculado, piezas,
   expect(pdf.getPageCount()).toBe(1);
   const { width, height } = pdf.getPage(0).getSize();
   expect(Math.abs(width - 21.59 * 28.3465)).toBeLessThan(1); expect(Math.abs(height - 27.94 * 28.3465)).toBeLessThan(1);
+  // Trabajo de impresión registrado: quién, qué códigos y confirmación manual del resultado.
+  await expect(job.getByText("Estado: PDF generado")).toBeVisible({ timeout: 15000 });
+  await job.getByRole("button", { name: "Salió bien" }).click();
+  await expect(job.getByText("Estado: Impresión confirmada")).toBeVisible({ timeout: 15000 });
+  const printJob = (await rest("label_print_jobs?select=status,label_count,reserved,codes&order=pdf_at.desc&limit=1"))[0];
+  expect([printJob.status, printJob.label_count, printJob.reserved]).toEqual(["confirmed", 5, 4]);
+  expect(printJob.codes).toContain(lotLabels[0]);
   const ramLabel: string = (await rest("workshop_qr_labels?kind=eq.ram&state=eq.free&select=code&order=created_at.desc&limit=1"))[0].code;
   expect(ramLabel).toMatch(/^STUM-\d{4,}$/);
   expect((await rest("product_units?select=id&limit=100000")).length).toBe(unitsBefore);

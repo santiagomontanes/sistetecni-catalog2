@@ -11,6 +11,8 @@ import { buildLabelsPdf, buildLabelsPdfGroups, buildSheetLabelsPdf, type SheetLa
 import type { CpuEntry, OpenLot, UnitCosts, WorkshopData, WorkshopResult, WorkshopUnit } from "@/lib/workshop/types";
 
 const messages: Record<string, string> = {
+  print_job_invalid_step: "Ese trabajo de impresión ya está cerrado.",
+  print_job_missing: "No encontré ese trabajo de impresión.",
   workshop_location_kind_not_allowed: "Esa ubicación no admite este tipo de elemento. Elija otra o pida al administrador ajustar sus restricciones.",
   workshop_location_kinds_invalid: "Tipos de elemento no válidos para la ubicación.",
   cost_allocation_exceeds_available: "Ese valor supera el costo que le queda al equipo. No se puede repartir más que el costo histórico.",
@@ -203,7 +205,7 @@ const jobLine = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("new"), count: z.number().int().min(1).max(200), kind: labelKind.default("computer"), ...labelLook }),
   z.object({ mode: z.literal("reprint"), ...reprintShape, ...labelLook }),
 ]);
-export interface LabelsJobResult { pdfBase64: string; count: number; reserved: number; sheets?: number; lines: { label: string; count: number }[] }
+export interface LabelsJobResult { pdfBase64: string; count: number; reserved: number; sheets?: number; jobId?: string; lines: { label: string; count: number }[] }
 // Hoja adhesiva opcional: la cuadrícula la describe el operador y todas las líneas fluyen seguidas, saltando las celdas ya usadas.
 const sheetShape = z.object({
   template: z.object({ paper: z.enum(["letter", "a4", "custom"]), paperWcm: z.number(), paperHcm: z.number(), rows: z.number().int(), cols: z.number().int(), labelWcm: z.number(), labelHcm: z.number(), marginTopCm: z.number(), marginLeftCm: z.number(), gapXcm: z.number(), gapYcm: z.number() }),
@@ -251,10 +253,12 @@ export async function createWorkshopLabelsJobPdf(input: { accessToken: unknown; 
       }));
       const bytes = await buildSheetLabelsPdf(labels, parsed.sheet.template, parsed.sheet.used, title, parsed.sheet.guides);
       const plan = planSheets(count, parsed.sheet.template.rows * parsed.sheet.template.cols, parsed.sheet.used);
-      return { ok: true, data: { pdfBase64: Buffer.from(bytes).toString("base64"), count, reserved, sheets: plan.sheets, lines: summary } };
+      const jobId = await recordPrintJob(client, summary, groups.flatMap(g => g.codes), { ...parsed.sheet.template, used: parsed.sheet.used }, reserved);
+      return { ok: true, data: { pdfBase64: Buffer.from(bytes).toString("base64"), count, reserved, sheets: plan.sheets, jobId, lines: summary } };
     }
     const bytes = await buildLabelsPdfGroups(groups, title);
-    return { ok: true, data: { pdfBase64: Buffer.from(bytes).toString("base64"), count, reserved, lines: summary } };
+    const jobId = await recordPrintJob(client, summary, groups.flatMap(g => g.codes), null, reserved);
+    return { ok: true, data: { pdfBase64: Buffer.from(bytes).toString("base64"), count, reserved, jobId, lines: summary } };
   } catch (error) { return failure(error); }
 }
 export async function listWorkshopLabelBatches(input: { accessToken: unknown }): Promise<WorkshopResult<LabelBatch[]>> {
@@ -485,5 +489,30 @@ export async function allocateUnitCost(input: { accessToken: unknown; payload: u
     const { data, error } = await client.rpc("erp_unit_cost_allocate", { p_payload: payload, p_key: z.string().uuid().parse(input.key) });
     if (error) throw new Error(error.message);
     return { ok: true, data: { id: (data as { id: string }).id } };
+  } catch (error) { return failure(error); }
+}
+
+// Trabajo de impresión: quién generó la hoja y qué códigos contenía. Si no se puede registrar, el PDF se entrega igual
+// (los números ya quedaron reservados y se recuperan en «Lotes anteriores»), pero sin seguimiento de impresión.
+async function recordPrintJob(client: Rpc, lines: unknown, codes: string[], sheet: unknown, reserved: number): Promise<string | undefined> {
+  const { data, error } = await client.rpc("erp_label_print_job_record", { p_lines: lines, p_codes: codes, p_sheet: sheet, p_reserved: reserved });
+  return error ? undefined : (data as string);
+}
+export interface PrintJob { id: string; status: "generated" | "requested" | "confirmed" | "failed"; labelCount: number; reserved: number; first: string; last: string; pdfAt: string; confirmedAt: string | null; failedAt: string | null; note: string | null; by: string; mine: boolean }
+export async function listPrintJobs(input: { accessToken: unknown }): Promise<WorkshopResult<PrintJob[]>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.read");
+    const { data, error } = await client.rpc("erp_label_print_jobs", { p_limit: 10 });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: (data ?? []) as PrintJob[] };
+  } catch (error) { return failure(error); }
+}
+export async function markPrintJob(input: { accessToken: unknown; id: string; step: "requested" | "confirmed" | "failed"; note?: string }): Promise<WorkshopResult<{ status: string }>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.read");
+    const v = z.object({ id: z.string().uuid(), step: z.enum(["requested", "confirmed", "failed"]), note: z.string().trim().max(500).optional() }).parse(input);
+    const { data, error } = await client.rpc("erp_label_print_job_mark", { p_id: v.id, p_step: v.step, p_note: v.note ?? null });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: data as { status: string } };
   } catch (error) { return failure(error); }
 }

@@ -12,10 +12,12 @@ Estado: **preparado, NO aplicado en STAGING ni en PRODUCCIÓN.** No se hizo push
 | 4 | `20261201040000_fase1_ubicaciones.sql` | contenido de ubicación y pendientes de ubicación (solo lectura) | — |
 | 5 | `20261201050000_fase1_panel.sql` | panel de recepción (solo lectura) e índices parciales | — |
 | 6 | `20261202010000_fase1_cierre.sql` | etiqueta física, `workshop_draft_photos`, costos del lote, cola de lecturas del celular | `erp_workshop_command`, `erp_station_link`, `erp_workshop_read`, `erp_auction_lot_stats`, `erp_reception_draft_cancel` |
+| 7 | `20261203010000_fase1_ajustes.sql` | estación/sesión en eventos, restricciones de ubicación, soportes del lote (bucket `lot-documents`), costos de despiece | — (triggers nuevos) |
+| 8 | `20261203020000_fase1_impresion.sql` | trabajos de impresión de etiquetas y su estado | — |
 
 Todas son **aditivas**: columnas nulas, tablas nuevas con RLS, `create or replace`. Ninguna borra ni reescribe filas. Las unidades antiguas en la fase `warehouse` se conservan (la interfaz ya no envía nuevas a esa fase).
 
-Prerrequisitos en el remoto (ya existentes desde migraciones anteriores, verificar): `20261023…` a `20261119010000` aplicadas; bucket privado `workshop-private`; `erp_workshop_settings.enabled`.
+Prerrequisitos en el remoto (ya existentes desde migraciones anteriores, verificar; el bucket `lot-documents` lo crea la 7): `20261023…` a `20261119010000` aplicadas; bucket privado `workshop-private`; `erp_workshop_settings.enabled`.
 
 Aplicación: aplicar **en este orden y una sola vez** cada archivo. Cada uno es idempotente: si un despliegue se corta, se reaplica el mismo archivo sin daño (probado). **No** reaplicar un archivo antiguo después de uno posterior (el 6 cambia el tipo de retorno de `erp_auction_lot_stats`).
 
@@ -39,12 +41,12 @@ Aplicación: aplicar **en este orden y una sola vez** cada archivo. Cada uno es 
 
 ```bash
 docker start sistetecni-operational-test
-npm run test:fase1:migraciones   # base con el estado anterior + datos; 6 migraciones en orden con reintento; 23 comprobaciones
-npm run test:fase1:sql           # 53 pruebas SQL sobre PostgreSQL real
+npm run test:fase1:migraciones   # base con el estado anterior + datos; 8 migraciones en orden con reintento; 27 comprobaciones
+npm run test:fase1:sql           # 59 pruebas SQL sobre PostgreSQL real
 npm run test:unit                # unitarias (incluye QR legibles desde el PDF)
 # Navegador (Auth/REST/Storage reales locales):
 node scripts/operational/browser-services.mjs && node scripts/operational/build-local.mjs && node scripts/operational/browser-app.mjs start
-npx playwright test               # 33 E2E, incluida la FASE 1 integral
+npx playwright test               # 36 E2E, incluida la FASE 1 integral y los ajustes
 ```
 Resultados de esta entrega: ver `19-fase1-recepcion-diagnostico.md` §4 y `22-fase1-matriz-cumplimiento.md`.
 

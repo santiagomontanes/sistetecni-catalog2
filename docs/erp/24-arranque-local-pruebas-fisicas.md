@@ -1,6 +1,8 @@
 # 24 · Arrancar el ERP de esta rama en el local para las pruebas físicas
 
-Datos **sintéticos y locales** (no toca STAGING ni PRODUCCIÓN). Los pasos con HTTPS en la red no se ejecutaron en el desarrollo: requieren su red, su certificado y sus dispositivos.
+Datos **sintéticos y locales** (no toca STAGING ni PRODUCCIÓN).
+
+**Verificado en el desarrollo (2026-12-01):** con un certificado de prueba para la IP Wi‑Fi del computador (`https://192.168.2.17:3443`), la página carga por HTTPS, el navegador la trata como **contexto seguro**, el inicio de sesión pasa por el proxy, la cámara (simulada) se abre en el Taller con pantalla de celular y no hay desborde. Solo el puerto 3443 queda en la red; PostgreSQL, Auth, REST y Storage siguen en 127.0.0.1. Sin la CA instalada, el certificado se rechaza (como debe). Repetible con `ERP_PILOT_ORIGIN=https://IP:3443 npm run test:fase1:celular-red` mientras corre `pilot:start`. Falta lo que solo existe en el local: celular físico con la CA instalada, cámara real, lector USB e impresora.
 
 ## 1. Computador de la estación (una vez)
 ```bash
@@ -51,5 +53,8 @@ Funciona como teclado: conectar, hacer clic en el campo «Código QR» y leer la
 - Diálogo de impresión: Papel **Carta**; Escala **Real / 100 %** («Tamaño real»), **desactivar «Ajustar a la página / al área imprimible»**; Márgenes **Ninguno**; en Preferencias del controlador también sin «Ajustar». Primero en papel común con «Dibujar bordes guía» y superponer a contraluz.
 - Impresora de **rollo** (una etiqueta por vez): en «Hoja adhesiva» elegir Papel «Otro tamaño» = medida de la etiqueta, 1 fila × 1 columna, márgenes y separación 0; en la impresora, tamaño de papel igual a la etiqueta y escala 100 %.
 
-## 7. Qué probar
+## 7. Estado de impresión
+Tras generar una hoja aparece «Estado: PDF generado». Al pulsar **Imprimir** pasa a «Enviado a imprimir». Cuando vea el papel: **Salió bien** o **Salió mal** (con motivo; se reimprime con los mismos códigos, sin gastar números). «Trabajos de impresión recientes» muestra quién imprimió qué.
+
+## 8. Qué probar
 Seguir `21-fase1-pruebas-en-local.md` (H1–H6). Anotar ✔/✘ y enviarlo.
