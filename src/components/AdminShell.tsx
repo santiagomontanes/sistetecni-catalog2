@@ -30,6 +30,7 @@ const navItems: NavItem[] = [
   { href: "/admin/licencias", label: "Licencias de software", icon: "🔑", exact: false, permission: "sales.read" },
   { href: "/admin/inventario", label: "Inventario", icon: "🏷️", exact: false, permission: "inventory.read" },
   { href: "/admin/taller", label: "Taller y recepción", icon: "🔧", exact: false, permission: "inventory.read" },
+  { href: "/admin/fase2", label: "Fase 2 · Diagnóstico y planificación", icon: "🩺", exact: false, permission: "inventory.read" },
   { href: "/admin/envios", label: "Envíos y recaudos", icon: "🚚", exact: false, permission: "sales.read" },
   { href: "/admin/asistencia", label: "Asistencia", icon: "🕒", exact: false },
   { href: "/admin/ventas", label: "Ventas", icon: "💵", exact: false, permission: "sales.read" },

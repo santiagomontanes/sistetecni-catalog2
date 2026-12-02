@@ -28,6 +28,9 @@ import RepairParts from "@/components/workshop/RepairParts";
 import type { PartKind } from "@/lib/workshop/partKinds";
 import { screenInchOptions, screenTypeOptions, ramCapacityOptions, ramGenerationOptions, ramFormatOptions, storageCapacityOptions, storageFormatOptions, chargerVoltageOptions, chargerCurrentOptions, chargerWattsOptions, capacityLabel } from "@/lib/workshop/presets";
 import UnitCorrection from "@/components/workshop/UnitCorrection";
+import Fase2UnitPanel from "@/components/fase2/Fase2UnitPanel";
+import UnitAlerts from "@/components/fase2/UnitAlerts";
+import { getErpProfile } from "@/supabase/auth";
 import UnitDisposition from "@/components/workshop/UnitDisposition";
 import UnitCostsPanel from "@/components/workshop/UnitCostsPanel";
 
@@ -38,7 +41,7 @@ const card = "rounded-xl border border-border bg-white p-4 shadow-sm";
 const badge = "inline-flex items-center rounded-full bg-surface px-2.5 py-0.5 text-xs font-medium";
 const PHASES = [
   { id: "1", label: "Fase 1 · Recepción", hint: "Ingresar equipos" },
-  { id: "2", label: "Fase 2 · Revisión", hint: "Diagnóstico y programas" },
+  { id: "2", label: "Fase 2 · Diagnóstico", hint: "Pruebas, averías y configuración" },
   { id: "R", label: "Reparación", hint: "Solo si hace falta: pantalla y piezas mayores" },
   { id: "3", label: "Fase 3 · Diseño y acabado", hint: "Skin y precio" },
   { id: "4", label: "Fase 4 · Envíos", hint: "Aparte" },
@@ -95,6 +98,8 @@ export default function WorkshopPage() {
     }
     const code = parseQr(raw); if (!code) { setError("Código QR no válido. Use el código STU impreso."); return; } openCode(code);
   }, [openCode]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => { void getErpProfile().then(p => setIsAdmin(p?.role === "admin")).catch(() => undefined); }, []);
   const [prepOpen, setPrepOpen] = useState(false); const [labelPreset, setLabelPreset] = useState<{ size: "ram"; n: number; kind: "ram" }>();
   const relay = useRef<((value: string) => void) | null>(null);
   const scanAndRelay = useCallback((raw: string) => { scan(raw); relay.current?.(raw); }, [scan]);
@@ -217,6 +222,7 @@ export default function WorkshopPage() {
       <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm font-medium">Costos (histórico, residual y despiece)</summary><div className="mt-2"><UnitCostsPanel key={`${unit.id}:${unit.row_version}`} unitId={unit.id} /></div></details>
       <UnitDisposition unit={unit} lotNumber={[...(data?.receipts ?? [])].reverse().map(r => r.snapshot.lotNumber).find((n): n is string => typeof n === "string")} disabled={busy || !data?.enabled} onDecide={async payload => { await command("disposition", versioned(payload)); }} />
       <div hidden={phase !== "1"} className="space-y-4">
+      {unit.asset_kind === "computer" && <UnitAlerts unitId={unit.id} refresh={unit.row_version} />}
       <div onChange={e => e.stopPropagation()}><UnitPhotos unitId={unit.id} onSaved={() => void load()} /></div>
       <details className={card}><summary className="cursor-pointer font-semibold">Evidencia original y correcciones de recepción</summary>{data?.receipts.map(r => <div key={r.id} className="my-2 rounded bg-slate-50 p-3"><p>{r.correction_of ? `Corrección: ${r.reason}` : "Instantánea original"} · {new Date(r.created_at).toLocaleString("es-CO")}</p><pre className="overflow-auto text-xs">{JSON.stringify(r.snapshot, null, 2)}</pre></div>)}{unit.asset_kind === "computer" && <UnitCorrection unit={unit} installed={(data?.components ?? []).filter(c => c.installed_in_unit_id === unit.id)} snapshot={data?.receipts.at(-1)?.snapshot as Record<string, unknown> | undefined} locations={locations} disabled={busy || !data?.enabled} onCorrect={async payload => { await command("correct_unit", versioned(payload)); }} />}</details>
       </div>
@@ -225,6 +231,8 @@ export default function WorkshopPage() {
         {unit.asset_kind === "computer" && unit.workshop_phase !== "repair" && <form onSubmit={e => { e.preventDefault(); const phase = new FormData(e.currentTarget).get("phase"); if (phase !== "ready" || window.confirm("Habilitar comercialmente esta unidad con producto y controles completos?")) void command("phase", versioned({ phase })); }} className="space-y-2"><label>Fase de trabajo<select name="phase" defaultValue={unit.workshop_phase ?? "reception"} className={field}>{Object.entries(phaseLabels).filter(([value]) => value !== "repair" && (value !== "warehouse" || unit.workshop_phase === "warehouse")).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label><button className={button}>Cambiar fase</button><p className="text-sm text-slate-600">Disponible exige producto y todos los controles obligatorios. Los cambios de hardware exigen repetir controles.</p></form>}
       </fieldset>
       <div hidden={phase !== "2"} className="space-y-4">
+      {unit.asset_kind === "computer" && <div onChange={e => e.stopPropagation()}><Fase2UnitPanel unitId={unit.id} isAdmin={isAdmin} onChanged={() => void load()}
+        parts={(data?.components ?? []).filter(c => c.installed_in_unit_id === unit.id)} places={locations.filter(l => l.active !== false).map(l => ({ id: l.id, label: locationPath(locations, l.id) || l.name, purposes: (l as { purposes?: string[] | null }).purposes }))} /></div>}
       {unit.asset_kind === "computer" && <PartsReview installed={(data?.components ?? []).filter(c => c.installed_in_unit_id === unit.id)} reviews={data?.partReviews ?? []} disabled={busy || !data?.enabled}
         onReview={async (payload: ReviewPayload) => { await command("part_review", versioned({ ...payload })); }} />}
       {unit.asset_kind === "computer" && <ExtraWork extras={data?.extras ?? []} disabled={busy || !data?.enabled} onAdd={async p => { await command("extra_work", versioned(p)); }} onReverse={async (costEntryId, reason) => { await command("extra_work_reverse", versioned({ costEntryId, reason })); }} />}

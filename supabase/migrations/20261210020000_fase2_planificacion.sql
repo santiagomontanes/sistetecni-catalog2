@@ -786,6 +786,23 @@ do $$ declare f text; begin
   end loop;
 end $$;
 
+-- Lista de planes (con avance) y lotes disponibles para planificar.
+create or replace function public.erp_plans_list() returns jsonb
+language plpgsql stable security definer set search_path=public,pg_temp as $$
+begin
+  perform public.erp_assert_permission('inventory.read');
+  return jsonb_build_object(
+    'plans',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'status',p.status,'lotId',p.lot_id,'lot',(select lot_number from public.auction_lots l where l.id=p.lot_id),
+        'units',(select count(*) from public.config_plan_units u where u.plan_id=p.id and u.status in ('planned','completed')),
+        'completed',(select count(*) from public.config_plan_units u where u.plan_id=p.id and u.status='completed'),'updatedAt',p.updated_at) order by p.updated_at desc)
+      from public.config_plans p where p.status<>'cancelled'),'[]'),
+    'lots',coalesce((select jsonb_agg(jsonb_build_object('id',l.id,'number',l.lot_number,'supplier',l.supplier_name,'purchasedOn',l.purchased_on,
+        'units',(select count(*) from public.product_units u where u.auction_lot_id=l.id and u.asset_kind='computer')) order by l.created_at desc)
+      from public.auction_lots l where exists(select 1 from public.product_units u where u.auction_lot_id=l.id and u.asset_kind='computer')),'[]'));
+end $$;
+revoke all on function public.erp_plans_list() from public,anon;
+grant execute on function public.erp_plans_list() to authenticated;
+
 -- Costo actualizado visible solo con profitability.view.
 create or replace function public.erp_unit_cost_view(p_unit uuid) returns jsonb
 language plpgsql stable security definer set search_path=public,pg_temp as $$
