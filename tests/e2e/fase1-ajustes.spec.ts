@@ -195,3 +195,50 @@ test("marca, referencia y serial se marcan por separado: solo se guarda el dato 
   const attrs = (await rest(`product_units?installed_in_unit_id=eq.${unit}&select=component_attributes`))[0].component_attributes;
   expect(attrs.serial).toBe(`SN-RAM-${run}`); expect(attrs.brand).toBeUndefined(); expect(attrs.reference).toBeUndefined();
 });
+
+test("batería: se elige interna o extraíble (no soldada/integrada) y se puede retirar", async ({ page }) => {
+  const location = await command("location", { code: `AJ-B-${run}`, name: `Baterías ${run}` });
+  const [qr] = (await command("qr_batch", { count: 1 })).labels.map((l: { code: string }) => l.code);
+  await login(page); await page.goto(`${appUrl}/admin/taller?qr=${qr}`);
+  const form = page.locator("form").filter({ has: page.getByRole("heading", { name: `Recepción · ${qr}` }) });
+  await expect(form).toBeVisible({ timeout: 20000 });
+  await form.getByLabel("¿Llegó con batería?").selectOption("yes");
+  const row = form.locator("div.space-y-2.rounded-lg").filter({ hasText: /^Batería #/ });
+  await expect(row.getByLabel("Instalación", { exact: true })).toHaveCount(0);
+  await expect(row.getByLabel("Tipo de batería").locator("option")).toHaveText(["Tipo sin identificar", "Extraíble", "Interna"]);
+  await row.getByLabel("Tipo de batería").selectOption("internal");
+  await expect(row.getByRole("radio", { name: "Retirar" })).toBeEnabled();
+  await form.getByLabel("Costo pendiente (aún no se conoce)").check();
+  await form.getByLabel(/^Ubicación física/).selectOption(location.id);
+  await form.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
+  await expect(page).toHaveURL(/unit=/, { timeout: 30000 });
+  const unit = new URL(page.url()).searchParams.get("unit");
+  const bat = (await rest(`product_units?installed_in_unit_id=eq.${unit}&asset_kind=eq.battery&select=component_attributes`))[0].component_attributes;
+  expect(bat).toMatchObject({ batteryMount: "internal", installation: "removable" });
+});
+
+test("cargador coherente con el diagnóstico, pantalla externa para torres y paso 7 de accesorios", async ({ page }) => {
+  const location = await command("location", { code: `AJ-T-${run}`, name: `Torres ${run}` });
+  const [qr] = (await command("qr_batch", { count: 1 })).labels.map((l: { code: string }) => l.code);
+  await login(page); await page.goto(`${appUrl}/admin/taller?qr=${qr}`);
+  const form = page.locator("form").filter({ has: page.getByRole("heading", { name: `Recepción · ${qr}` }) });
+  await expect(form).toBeVisible({ timeout: 20000 });
+  await expect(form.getByRole("heading", { name: "Accesorios aparte o ajenos al portátil" })).toBeVisible();
+  // Agregar un cargador marca «Sí»; luego «No» quita la fila y el botón.
+  await form.getByRole("button", { name: "Agregar cargador", exact: true }).click();
+  await expect(form.getByLabel("Cargador recibido")).toHaveValue("yes");
+  await form.getByLabel("Cargador recibido").selectOption("no");
+  await expect(form.locator("div.space-y-2.rounded-lg").filter({ hasText: /^Cargador #/ })).toHaveCount(0);
+  await expect(form.getByRole("button", { name: "Agregar cargador", exact: true })).toHaveCount(0);
+  await expect(form.getByText(/No se ofrece cargador/)).toBeVisible();
+  // Torre: pantalla externa, sin pulgadas.
+  await form.getByLabel("Tipo de pantalla").selectOption("external");
+  await expect(form.getByLabel("Pantalla (pulgadas)", { exact: true })).toHaveCount(0);
+  await form.getByLabel("Costo pendiente (aún no se conoce)").check();
+  await form.getByLabel(/^Ubicación física/).selectOption(location.id);
+  await form.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
+  await expect(page).toHaveURL(/unit=/, { timeout: 30000 });
+  const unit = new URL(page.url()).searchParams.get("unit");
+  const s = (await rest(`workshop_receipts?unit_id=eq.${unit}&select=snapshot`))[0].snapshot;
+  expect([s.screenType, s.screenInches, s.chargerReceived, s.components.length]).toEqual(["external", null, "no", 0]);
+});

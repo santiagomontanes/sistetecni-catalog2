@@ -17,6 +17,8 @@ export const componentSchema = z.object({
   notes: optionalText(500),
   brand: optionalText(60), reference: optionalText(80), serial: optionalText(120), speedMhz: z.number().int().positive().max(20000).nullable().optional(),
   installation: z.enum(["removable", "soldered", "integrated", "unknown"]).optional(),
+  // Batería: interna o extraíble (las dos se pueden retirar); para baterías no aplica soldada/integrada.
+  batteryMount: z.enum(["internal", "external"]).optional(),
   // Pieza retirada mientras la recepción de su equipo seguía en borrador (el servidor exige el borrador propio de ese QR).
   fromReceptionQr: z.string().regex(/^STU-\d{6,}$/).optional(),
 }).strict();
@@ -45,7 +47,7 @@ export const receiptSchema = z.object({
   // Decisión comercial tomada en la recepción (informativa; el producto real va en productId del comando).
   commercial: z.union([z.object({ mode: z.literal("none") }), z.object({ mode: z.enum(["existing", "created"]), productId: uuid, title: z.string().trim().max(200) })]).optional(),
   screenInches: z.number().positive().max(100).nullable().optional(),
-  screenType: z.enum(["standard", "slim", "small", "special", "unknown"]), screenNotes: optionalText(500),
+  screenType: z.enum(["standard", "slim", "small", "special", "external", "unknown"]), screenNotes: optionalText(500),
   powersOn: z.enum(["yes", "no", "unchecked"]), video: z.enum(["yes", "no", "unchecked"]),
   apparentBattery: optionalText(500), chargerReceived: z.enum(["yes", "no", "unchecked", "not_applicable"]),
   components: z.array(receptionPartSchema).max(30), notes: optionalText(4000),

@@ -131,7 +131,7 @@ export default function WorkshopPage() {
   }
   const cfgForm = useRef<HTMLFormElement>(null);
   const looseCapacities = [...new Set<number>([...ramCapacityOptions, ...storageCapacityOptions])].sort((a, b) => a - b);
-  const screenOptions = screenInchOptions.flatMap(i => screenTypeOptions.map(o => `${i}" ${o.label}`));
+  const screenOptions = [...screenInchOptions.flatMap(i => screenTypeOptions.filter(o => o.value !== "external").map(o => `${i}" ${o.label}`)), "Externa (torre o escritorio)"];
   const [bulkStatus, setBulkStatus] = useState("");
   const readConfiguration = (fd: FormData) => ({ cpu: String(fd.get("cpu") ?? ""), screen: String(fd.get("screen") ?? "") });
   const copyConfiguration = (sourceId: string) => {

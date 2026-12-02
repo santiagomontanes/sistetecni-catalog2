@@ -1,6 +1,7 @@
 // Listas fijas para el Taller: el operador elige, no escribe. Si una pieza ya trae un valor fuera de la lista (datos viejos), el selector lo conserva.
 export const screenInchOptions = [11.5, 14, 15.6, 17] as const;
-export const screenTypeOptions = [{ value: "standard", label: "LED" }, { value: "slim", label: "LED Slim" }, { value: "small", label: "Small" }] as const;
+// «external»: torres y equipos de escritorio, cuya pantalla es un monitor aparte.
+export const screenTypeOptions = [{ value: "standard", label: "LED" }, { value: "slim", label: "LED Slim" }, { value: "small", label: "Small" }, { value: "external", label: "Externa (torre o escritorio)" }] as const;
 export const screenTypeLabel = (v: string) => (v === "special" ? "Especial" : screenTypeOptions.find(o => o.value === v)?.label ?? "Sin comprobar");
 
 export const ramCapacityOptions = [2, 4, 8, 16, 32, 64] as const;

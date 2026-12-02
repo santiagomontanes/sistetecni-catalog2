@@ -16,7 +16,7 @@ import { PartRow, cleanPart, type Part } from "./ReceptionParts";
 const inputClass = "mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20";
 const sectionClass = "scroll-mt-24 space-y-3 rounded-xl border border-border bg-surface/40 p-4";
 let nextKey = 1;
-const STEPS = [["identificacion", "Identificación"], ["procesador", "Procesador"], ["diagnostico", "Diagnóstico básico"], ["ram", "RAM"], ["almacenamiento", "Almacenamiento"], ["bateria", "Batería"], ["otras", "Otras piezas"], ["ubicacion", "Ubicación"], ["comercial", "Producto comercial"], ["resumen", "Resumen"]] as const;
+const STEPS = [["identificacion", "Identificación"], ["procesador", "Procesador"], ["diagnostico", "Diagnóstico básico"], ["ram", "RAM"], ["almacenamiento", "Almacenamiento"], ["bateria", "Batería"], ["otras", "Accesorios"], ["ubicacion", "Ubicación"], ["comercial", "Producto comercial"], ["resumen", "Resumen"]] as const;
 function Step({ n, id, title, hint }: { n: number; id: string; title: string; hint?: string }) {
   return <div className="flex items-start gap-3" id={`paso-${id}`}><span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-white">{n}</span><div><h3 className="font-semibold">{title}</h3>{hint && <p className="text-sm text-slate-600">{hint}</p>}</div></div>;
 }
@@ -129,9 +129,15 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
     return () => { live = false; };
   }, []);
   const update = (k: number, c: Partial<Part>) => setParts(v => v.map(p => p._k === k ? { ...p, ...c } : p));
-  const add = (kind: PartKind) => setParts(v => [...v, { kind, _k: nextKey++, action: "keep", condition: "untested", installation: kind === "ram" || kind === "storage" || kind === "battery" ? "removable" : undefined }]);
+  const add = (kind: PartKind) => setParts(v => [...v, { kind, _k: nextKey++, action: "keep", condition: "untested", installation: kind === "ram" || kind === "storage" ? "removable" : undefined }]);
   const rows = (kinds: PartKind[]) => parts.filter(p => kinds.includes(p.kind)).map((p, i) => <PartRow key={p._k} part={p} index={i} locations={places} onChange={c => update(p._k, c)} onRemoveRow={() => setParts(v => v.filter(x => x._k !== p._k))} onRegister={registerPart ? () => void registerNow(p) : undefined} />);
   const toggleWork = (w: string) => setWork(v => v.includes(w) ? v.filter(x => x !== w) : [...v, w]);
+  // «Cargador recibido: No» y un cargador en accesorios se contradicen: con «No» no se ofrece ni se conserva una fila de cargador;
+  // agregar un cargador marca «Sí».
+  function charger(v: string) {
+    set("charger")(v);
+    if (v === "no") setParts(ps => ps.filter(p => p.kind !== "charger"));
+  }
   function battery(v: string) {
     set("hasBattery")(v);
     if (v === "yes" && !parts.some(p => p.kind === "battery")) add("battery");
@@ -198,9 +204,9 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
         {three("powers", "Prende", f.powersOn, set("powersOn"))}
         <label className="text-sm font-medium">Estado de pantalla<select name="screenStatus" value={f.screenStatus} onChange={e => set("screenStatus")(e.target.value)} className={inputClass}><option value="unchecked">Pendiente de comprobar</option><option value="ok">Buen estado</option><option value="fault">Presenta falla</option></select></label>
         {three("video", "Da video", f.video, set("video"))}
-        <label className="text-sm font-medium">Cargador recibido<select name="charger" value={f.charger} onChange={e => set("charger")(e.target.value)} className={inputClass}><option value="unchecked">Pendiente de comprobar</option><option value="yes">Sí</option><option value="no">No</option><option value="not_applicable">No aplica</option></select></label>
-        <label className="text-sm font-medium">Pantalla (pulgadas)<Pick name="inches" label="Pantalla (pulgadas)" className={inputClass} value={inches} options={screenInchOptions} empty="Sin comprobar" show={o => `${o}"`} onPick={v => setInches(v ? Number(v) : null)} /></label>
-        <label className="text-sm font-medium">Tipo de pantalla<select name="screenType" className={inputClass} value={f.screenType} onChange={e => set("screenType")(e.target.value)}><option value="unknown">Sin comprobar</option>{screenTypeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}{f.screenType === "special" && <option value="special">Especial</option>}</select></label>
+        <label className="text-sm font-medium">Cargador recibido<select name="charger" value={f.charger} onChange={e => charger(e.target.value)} className={inputClass}><option value="unchecked">Pendiente de comprobar</option><option value="yes">Sí</option><option value="no">No</option><option value="not_applicable">No aplica</option></select></label>
+        {f.screenType !== "external" &&         <label className="text-sm font-medium">Pantalla (pulgadas)<Pick name="inches" label="Pantalla (pulgadas)" className={inputClass} value={inches} options={screenInchOptions} empty="Sin comprobar" show={o => `${o}"`} onPick={v => setInches(v ? Number(v) : null)} /></label>}
+        <label className="text-sm font-medium">Tipo de pantalla<select name="screenType" className={inputClass} value={f.screenType} onChange={e => { set("screenType")(e.target.value); if (e.target.value === "external") setInches(null); }}><option value="unknown">Sin comprobar</option>{screenTypeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}{f.screenType === "special" && <option value="special">Especial</option>}</select></label>
         <label className="text-sm font-medium sm:col-span-2">Fallas visibles o conocidas<textarea name="faults" rows={2} maxLength={2000} value={f.faults} onChange={e => set("faults")(e.target.value)} className={inputClass} placeholder="Ej.: golpe en la esquina, tecla suelta" /></label>
         <label className="text-sm font-medium sm:col-span-2">Observaciones de pantalla<input name="screenNotes" value={f.screenNotes} onChange={e => set("screenNotes")(e.target.value)} className={inputClass} /></label>
         <div className="text-sm font-medium sm:col-span-2">Trabajos pendientes<div className="mt-1 flex flex-wrap gap-2">{pendingWorkPresets.map(w => <button type="button" key={w} aria-pressed={work.includes(w)} onClick={() => toggleWork(w)} className={`rounded-full border px-3 py-1 font-normal ${work.includes(w) ? "border-primary bg-primary text-white" : "border-border bg-white"}`}>{w}</button>)}</div>
@@ -226,9 +232,9 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
         {f.hasBattery === "no" && <p className="text-sm text-slate-600">Se anotó «Instalar batería» en trabajos pendientes; puede quitarlo en el paso 3.</p>}
       </section>
 
-      <section className={sectionClass}><Step n={7} id="otras" title="Otras piezas que trae" hint="Cargador, pantalla, teclado, ratón, forro… Cada pieza recibe su propio código." />
+      <section className={sectionClass}><Step n={7} id="otras" title="Accesorios aparte o ajenos al portátil" hint="Lo que llega por separado del equipo o que no es parte de un portátil: cargador, ratón, teclado, pantalla externa (torres y equipos de escritorio), forro… Cada uno recibe su propio código." />
         <div className="space-y-2">{rows(partKinds.filter(k => k !== "ram" && k !== "storage" && k !== "battery"))}</div>
-        <div className="flex flex-wrap gap-2">{partKinds.filter(k => k !== "ram" && k !== "storage" && k !== "battery").map(kind => <button type="button" key={kind} className="rounded-lg border-2 border-dashed border-primary/40 px-3 py-2 font-medium text-primary hover:bg-primary/5" onClick={() => add(kind)}>Agregar {partKindNames[kind].toLowerCase()}</button>)}</div>
+        <div className="flex flex-wrap gap-2">{f.charger === "no" && <p className="w-full text-sm text-slate-600">No se ofrece cargador porque en el diagnóstico se marcó «Cargador recibido: No».</p>}{partKinds.filter(k => k !== "ram" && k !== "storage" && k !== "battery" && !(k === "charger" && f.charger === "no")).map(kind => <button type="button" key={kind} className="rounded-lg border-2 border-dashed border-primary/40 px-3 py-2 font-medium text-primary hover:bg-primary/5" onClick={() => { add(kind); if (kind === "charger" && f.charger === "unchecked") set("charger")("yes"); }}>Agregar {partKindNames[kind].toLowerCase()}</button>)}</div>
       </section>
 
       <section className={sectionClass}><Step n={8} id="ubicacion" title="Ubicación y observaciones" /><div className="grid gap-3 sm:grid-cols-2">

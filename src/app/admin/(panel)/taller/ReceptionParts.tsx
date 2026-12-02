@@ -10,7 +10,7 @@ export interface Part {
   _k: number; kind: PartKind; notes?: string; capacityGb?: number | null; generation?: "DDR2" | "DDR3" | "DDR3L" | "DDR4" | "DDR5"; formFactor?: string;
   technology?: "HDD" | "SSD"; interface?: "SATA" | "NVMe" | "IDE" | "SAS" | "unknown"; connector?: string; voltage?: number | null; current?: number | null; watts?: number | null;
   brand?: string; reference?: string; serial?: string; speedMhz?: number | null;
-  installation?: "removable" | "soldered" | "integrated" | "unknown"; condition?: "untested" | "functional" | "defective"; action?: "keep" | "remove"; qrCode?: string; locationId?: string;
+  installation?: "removable" | "soldered" | "integrated" | "unknown"; batteryMount?: "internal" | "external"; condition?: "untested" | "functional" | "defective"; action?: "keep" | "remove"; qrCode?: string; locationId?: string;
   // Retiro ya confirmado mientras la recepción seguía en borrador: la pieza existe en inventario con este código.
   componentId?: string; registeredCode?: string;
 }
@@ -52,8 +52,10 @@ export function PartRow({ part, index, locations, onChange, onRemoveRow, onRegis
       <button type="button" className="ml-auto rounded-lg px-2 py-1 text-sm text-red-700 hover:bg-red-50" onClick={onRemoveRow}>Quitar fila</button>
     </div>
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <select aria-label="Instalación" className={small} value={part.installation ?? "unknown"} onChange={e => { const installation = e.target.value as Part["installation"]; onChange({ installation, ...(part.kind === "ram" && installation === "soldered" ? SOLDERED_CLEAR : installation === "soldered" || installation === "integrated" ? { action: "keep", qrCode: undefined, locationId: undefined } : {}) }); }}>
-        {installationOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+      {part.kind === "battery" ? <select aria-label="Tipo de batería" className={small} value={part.batteryMount ?? ""} onChange={e => { const v = e.target.value as "" | "internal" | "external"; onChange({ batteryMount: v || undefined, installation: v ? "removable" : "unknown" }); }}>
+        <option value="">Tipo sin identificar</option><option value="external">Extraíble</option><option value="internal">Interna</option></select>
+      : <select aria-label="Instalación" className={small} value={part.installation ?? "unknown"} onChange={e => { const installation = e.target.value as Part["installation"]; onChange({ installation, ...(part.kind === "ram" && installation === "soldered" ? SOLDERED_CLEAR : installation === "soldered" || installation === "integrated" ? { action: "keep", qrCode: undefined, locationId: undefined } : {}) }); }}>
+        {installationOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>}
       {solderedRam(part) ? <span className="text-slate-600">Soldada: queda en el equipo; no se retira ni se despieza.</span> : <>
       <select aria-label="Estado de la pieza" className={small} value={part.condition ?? "untested"} onChange={e => onChange({ condition: e.target.value as Part["condition"] })}>
         {partConditionOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
