@@ -8,6 +8,12 @@
 3. Si arriba aparece una **alerta roja**, el equipo tiene averías activas: léalas primero.
 4. Abra la pestaña **2 · Diagnóstico** y pulse **Iniciar diagnóstico**. Si otro compañero lo tiene abierto, no lo tome sin hablar con él; si hace falta, use «Tomar diagnóstico» con el motivo.
 
+## 1b. Ficha técnica (opcional, pero ayuda mucho)
+- En «Ficha técnica: ranuras de RAM y conexiones», anote lo que **vea**: cuántas ranuras de RAM extraíbles hay, si la RAM es soldada, y qué conexiones de disco tiene (SATA 2,5", M.2 solo SATA, M.2 NVMe…).
+- Lo que no sepa, déjelo vacío. **No adivine**: que haya M.2 no significa que admita NVMe.
+- Si aparece «Usar como sugerencia» (otro equipo igual ya se verificó), úsela, **compruebe en el equipo** y solo entonces marque «Verificado».
+- Si verificó todo, «Guardar y compartir como referencia del modelo» ayuda a los compañeros con equipos iguales.
+
 ## 2. Herramientas de prueba
 - Para ponerle al equipo una RAM o un SSD de pruebas: en «Herramientas de prueba y piezas propias», elija la herramienta y pulse **Instalar herramienta**.
 - Para sacar el disco propio y probar con uno de pruebas: use **Retirar temporalmente** e indique **dónde queda guardado** el disco. No se borra ni se formatea nada.
@@ -19,7 +25,7 @@
 2. Toque el resultado de cada prueba: **Aprobada**, **Falla**, **No se pudo comprobar** o **Pendiente**. Se guarda solo.
 3. **No aplica** es para lo que el equipo no trae de fábrica (por ejemplo, sin lector de tarjetas) y pide una justificación corta. Si falta algo que **debería** estar (batería, teclado), no marque «No aplica»: repórtelo como avería.
 4. Si quiere anotar un valor (GB detectados, temperatura, % de salud), abra «Valor medido, método u observación».
-5. Las fotos son opcionales.
+5. Las fotos son opcionales: dentro de cada prueba, avería, correctivo o verificación hay un botón «Foto (opcional)». Nunca bloquean nada.
 
 ## 4. Averías
 Toda falla se reporta por separado; no hace falta saber la causa.

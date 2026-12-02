@@ -172,3 +172,87 @@ Al cerrar:
 | Planes, reservas, solicitudes | Supervisor, bodega, administrador (`purchases.manage`) |
 | Aprobar o cancelar solicitudes, registrar capital, marcar herramientas, catálogo, ubicaciones, importación, reabrir | Administrador |
 | Ver costos, precios y capital | Quien tenga `profitability.view` (supervisor, administrador) |
+
+## 12. Regla financiera definitiva y rentabilidad (cierre, 2026-12-02)
+
+**Costo actualizado** = histórico − valor transferido a piezas retiradas + valor de piezas instaladas + gastos directos de reacondicionamiento (reparación, materiales, skin y otros).
+
+Fuentes, sin una segunda contabilidad:
+- `product_units.acquisition_cost_cop`: el histórico, que nunca cambia;
+- `unit_cost_allocations`: transferencias de piezas retiradas (doc 23);
+- `cost_entries` del equipo: `spare_part` (piezas instaladas, con reverso al retirar), `repair`, `labor`, `upgrade`, `accessory` y `other`.
+
+Reglas:
+- Una pieza recuperada de otro equipo suma su costo asignado en el receptor.
+- Las herramientas de prueba y las extracciones temporales no transfieren nada.
+- Los envíos (`transport`) y las comisiones (`sale_fee`) son costos **de la venta**.
+- Los aportes de capital no son ingresos.
+- Comprar una pieza no suma costo al equipo: suma cuando se instala, una sola vez.
+
+**En la venta** (`sale_unit_cost_snapshots`):
+- Al registrar el ítem de venta de un computador, un disparador congela su costo actualizado y el desglose: histórico, retirado, instalado, gastos directos y si es provisional.
+- Los movimientos físicos posteriores **no** cambian una venta cerrada.
+- Para corregir (por ejemplo, un costo pendiente que se conoció después) se usa **«Ajuste autorizado del costo de esta venta»**, en Rentabilidad → equipo. Solo el administrador, con motivo; queda en `sale_cost_adjustments` (solo agregar) y en `audit_events`, y no se duplica al reintentar. Puede marcar que los costos ya quedaron completos.
+- Los costos de posventa (`after_sales`) posteriores a la venta se suman una vez.
+
+**Utilidad después de costos directos** = precio de venta − costo actualizado (congelado + ajustes) − costos de comercialización (transporte, comisiones e Interrapidísimo).
+- **No** es utilidad neta: no descuenta gastos generales ni impuestos.
+- Cada venta se marca **definitiva** o **provisional**. Es provisional si:
+  - falta el costo histórico;
+  - hay piezas con costo pendiente;
+  - el descuento de Interrapidísimo aún no se conoce;
+  - el transporte está en revisión;
+  - hay una diferencia de consignación sin revisar.
+- Ejemplo obligatorio (probado en SQL y en pruebas unitarias): 200.000 − 75.000 + 110.000 + 20.000 + 15.000 = **270.000**. Con venta de 500.000, la utilidad es **230.000** con entrega personal y **195.000** con Interrapidísimo (descuento real de 35.000).
+
+**Qué reportes cambian y cuáles conservan su valor:**
+
+| Reporte | Ventas nuevas (con costo congelado) | Ventas anteriores |
+|---|---|---|
+| Rentabilidad (lista y por venta) | Costo actualizado congelado + desglose + estado provisional o definitivo | Método anterior (compra + costos del equipo), marcado «método anterior»; **no se recalculan** |
+| Rentabilidad por equipo | Desglose congelado + ajuste auditado | Método anterior; un equipo sin vender muestra su costo actualizado vigente |
+| Envíos → estadísticas | Costo actualizado del equipo | Método anterior |
+| Informe operativo (valor de inventario) | Sin cambios: es valor de adquisición del inventario | Igual |
+
+## 13. Interrapidísimo y entrega personal
+
+Ya existía en Envíos (doc `envios.md` y `transporte-rentabilidad.md`): el concepto de transporte con responsable y forma de pago, el descuento del recaudo, el valor esperado y el recibido, las consignaciones agrupadas de varias guías y las diferencias. No se duplicó. Solo se completó su lectura en la rentabilidad.
+
+- **Entrega personal**: venta sin envío, sin descuento de transportadora.
+- **Interrapidísimo**:
+  - el valor total descontado (envío + contraentrega + otros, sin separar si no hace falta) se registra en la guía como concepto «descontado del recaudo»;
+  - mientras el envío esté **sin clasificar**, el descuento es **desconocido** (no 0) y la rentabilidad queda provisional;
+  - la rentabilidad muestra precio, cobros adicionales, recaudado, descuento real, esperado, consignado y pendiente.
+
+## 14. Ranuras de RAM y conexiones de almacenamiento
+
+En la pestaña Fase 2 de la ficha, «Ficha técnica: ranuras de RAM y conexiones de almacenamiento». Todo es opcional (vacío = desconocido):
+- **RAM**: tecnología, soldada, ranuras extraíbles, máximo por ranura, máximo total, restricciones y estado de verificación;
+- **almacenamiento**: conexiones (SATA 2,5", M.2 solo SATA, M.2 NVMe, M.2 SATA o NVMe, mSATA), tamaño, almacenamiento integrado y restricciones.
+
+Las ranuras y conexiones ocupadas se deducen de las piezas instaladas. «Guardar y compartir como referencia del modelo» publica solo las secciones verificadas. En otro equipo de la misma marca, modelo y variante, aparece como **sugerencia**: rellena el formulario, pero no se guarda ni sobrescribe nada hasta que el técnico lo confirme.
+
+El planificador:
+- **4 GB soldada y una ranura**, objetivo 8 GB: pide un módulo de 4 GB.
+- **Ranuras ocupadas**: prefiere llenar todas las ranuras con módulos iguales (por ejemplo, 4 + 4 en 2 ranuras para 16 GB se convierte en 2 × 8, y retira los actuales).
+- **Sin ranuras extraíbles**: no recomienda comprar.
+- **Objetivo mayor al máximo verificado**: bloqueado.
+- **Almacenamiento**:
+  - M.2 SATA no recibe NVMe;
+  - un disco M.2 SATA no cubre una bahía de 2,5";
+  - el almacenamiento integrado no se reemplaza.
+
+Un plan con objetivos imposibles **no se aprueba** (`fase2_plan_infeasible`). Una solicitud con compatibilidad sin verificar **no se aprueba**, salvo que el administrador lo acepte explícitamente con motivo (queda registrado en la solicitud).
+
+## 15. Precio de referencia de componentes
+
+Para un grupo (tipo · tecnología · formato o interfaz · capacidad):
+- **Cotización** o **precio manual**: el que se escribe en el plan.
+- **Último costo de compra**: la pieza comparable más reciente comprada suelta.
+- **Costo promedio histórico**: promedio de **todas** las compras reales comparables. Son piezas del inventario con costo de adquisición propio mayor que 0, es decir, compradas sueltas. Las que vinieron dentro de un equipo tienen costo 0 y no cuentan. Deben tener el mismo tipo, tecnología o generación, la misma interfaz y formato en discos, y la misma capacidad. Se muestran la cantidad y el rango de fechas.
+
+Se muestran la fuente y la fecha, y los **proveedores anteriores** tomados del lote o de la compra de esas piezas. Sin información, el precio queda «pendiente de cotizar». Es una referencia para comprar: **no** cambia el costo contable de ninguna pieza existente.
+
+## 16. Fotos opcionales
+
+Se pueden adjuntar a una prueba, a una avería, a un correctivo y a una verificación. Usan la misma compresión y el mismo almacenamiento privado de la FASE 1 (`erp_unit_photos`, contexto y referencia). Nunca son obligatorias, no bloquean nada y no generan pendientes.

@@ -1,109 +1,153 @@
-# 28 · FASE 2 — Matriz de cumplimiento, pruebas, despliegue, riesgos y limitaciones
+# 28 · FASE 2 — Cumplimiento, pruebas, despliegue, pruebas físicas, riesgos y limitaciones
 
-Rama `feat/fase2-diagnostico`. **No desplegada.** No se ha hecho push ni se ha aplicado ninguna migración en STAGING ni en PRODUCCIÓN.
+Rama `feat/fase2-diagnostico`, a partir de `origin/main` = `1987e19`. **No desplegada:** sin push y sin migraciones en STAGING ni en PRODUCCIÓN.
+
+Migraciones nuevas, en orden:
+1. `20261210010000_fase2_diagnostico.sql`
+2. `20261210020000_fase2_planificacion.sql`
+3. `20261211010000_fase2_cierre.sql`
 
 ## 1. Pruebas ejecutadas (resultados reales, entorno local desechable)
 
 | Suite | Resultado |
 |---|---|
-| `tests/sql/fase2-diagnostico.test.mjs` | 12/12 |
-| `tests/sql/fase2-planificacion.test.mjs` | 13/13 |
-| Suite SQL completa (`tests/sql/*.test.mjs`, 12 archivos, FASE 1, taller, lotes, etc.) | 85/85 *(ver nota)* |
-| Unitarias (`npm run test:unit`) | 534/534 |
-| `tsc --noEmit` y `next lint` | sin errores (solo los avisos previos de `<img>`) |
-| E2E `tests/e2e/fase2.spec.ts` (navegador real, build de producción) | 2/2 |
-| E2E completa (regresión, 42 pruebas) | 41/42 a la primera; la falla se corrigió y su archivo pasa 7/7 (ver §1.1) |
+| Suite SQL completa (`tests/sql/*.test.mjs`, 13 archivos: FASE 1, taller, lotes, impresión y FASE 2) | **95/95** |
+| · `fase2-diagnostico` / `fase2-planificacion` / `fase2-cierre` | 12/12 · 13/13 · 9/9 |
+| Unitarias (`npm run test:unit`), incluye `updatedCost.test.ts` | **541/541** |
+| Verificación de migraciones (`npm run test:fase1:migraciones`): base del ERP anterior con datos representativos; todas las migraciones desde la FASE 1, dos veces | **35/35** |
+| Compilación de producción (`next build`) · `tsc --noEmit` · `next lint` | sin errores (solo los avisos previos de `<img>`) |
+| E2E `tests/e2e/fase2.spec.ts` (4 recorridos) | **4/4** |
+| E2E completa (regresión, build de producción local, 11,4 min) | **44/44** |
 
-Nota: la prueba de la FASE 1 «el pasado no se inventa» revisaba todo el historial de la base compartida y fallaba por datos de corridas anteriores. Ahora compara el antes y el después de sus propias acciones.
+Nota de corrección: la prueba de la FASE 1 que buscaba la pestaña «Revisión» se actualizó a «Diagnóstico». La suite completa se volvió a ejecutar después de esa corrección.
 
-### 1.1 Regresión E2E
-Suite completa con el build de producción local: **41 pasaron y 1 falló** (10,6 min). La falla venía del cambio de nombre de la pestaña «Fase 2 · Revisión» a «Fase 2 · Diagnóstico»: `fase1-ajustes.spec.ts` buscaba el nombre viejo. Se actualizó el selector y ese archivo pasa **7/7**; `fase2.spec.ts` pasa **2/2**.
+## 2. Matriz de cumplimiento
 
-### 1.2 Pruebas que requieren hardware físico (pendientes, las hace el propietario)
-- **F2‑H1**: escanear con el celular un equipo, una herramienta (STUM/STUD) y una ubicación en la estación vinculada.
-- **F2‑H2**: instalar físicamente una RAM de pruebas, registrar y devolver.
-- **F2‑H3**: retirar el disco propio, probar con un SSD de pruebas y reinstalarlo.
-- **F2‑H4**: un equipo real que no enciende → avería → Bodega.
-- **F2‑H5**: dos empleados con dos celulares en dos equipos a la vez.
-- **F2‑H6**: instalar una RAM comprada, verificación final y cierre.
-
-## 2. Matriz de cumplimiento (casos 1–90 del requerimiento)
-
-Leyenda:
-- **SQL**: prueba SQL automatizada.
-- **E2E**: navegador.
-- **UI**: implementado en la interfaz sin prueba E2E específica.
-- **Físico**: requiere hardware.
+### 2.1 Requerimiento FASE 2 (casos 1–90)
 
 | Casos | Estado | Evidencia |
 |---|---|---|
-| 1–2 Registrar 5 herramientas y agregar más | ✔ SQL | fase2-diagnostico «1-2» |
-| 3–5 Asignar, impedir doble uso, devolver | ✔ SQL + E2E | «3-4», «5, 9», e2e diagnóstico |
-| 6 Sesión interrumpida conserva la herramienta | ✔ SQL | «6» |
-| 7–8 No es inventario comercial ni transfiere costo | ✔ SQL + E2E | «7-8», «3-4», e2e buscador |
-| 9 Impedir finalizar con herramientas | ✔ SQL + E2E | «19-23», «78-79» |
-| 10–11 Iniciar FASE 2 y recuperar datos de FASE 1 | ✔ SQL + UI | «10-11»; la ficha del Taller muestra todo |
-| 12–13 RAM original / sin RAM con herramienta | ✔ SQL | «3-4» |
-| 14 RAM soldada | ✔ SQL | «15» (no se retira), plan «42-48» (cuenta en la capacidad) |
-| 15–16 Retiro temporal y reinstalación sin despiece | ✔ SQL | «15», «19-23» |
-| 17 Equipo sin batería | ✔ UI | pruebas de batería «No aplica» con justificación; la batería requerida por el plan genera necesidad |
-| 18 No enciende | ✔ SQL | «17-18, 33» |
-| 19–23 Resultados, recuperación, estados, sin fotos, obligatorias | ✔ SQL + E2E | «19-23» |
-| 24 Contrato futuro | ✔ SQL | planificación «24», doc 27 |
-| 25–27 Varias averías, alertas, sin solución | ✔ SQL + E2E | «25-32», e2e |
-| 28–32 Correctivo con y sin repuesto/gasto, repetir prueba, sin cerrar sin verificación | ✔ SQL + E2E | «25-32» |
-| 33–34 Bodega y recuperación | ✔ SQL / UI | rechazo + ubicación (traslado existente); reabrir diagnóstico |
-| 35–41 Buscador | ✔ SQL + E2E | planificación «35-41», e2e |
-| 42–48 Planificación individual y por lote, RAM soldada, separación de tecnologías | ✔ SQL + E2E | «42-48», e2e plan |
-| 49–54 Exclusiones, faltantes, cotización pendiente, capital | ✔ SQL | «49-54» |
-| 55–58 Solicitud, aprobación sin inventario, compra parcial | ✔ SQL + E2E | «55-58» |
-| 59 Completar algunos sin esperar el lote | ✔ SQL | «59…» |
-| 60–61 Recalcular y liberar reservas; una pieza para un equipo | ✔ SQL | «60», «61, 51» |
-| 62–70 Instalación, retiro, costos, reinstalación | ✔ SQL | «59, 62-66, 68-70…» |
-| 67 Pieza recuperada de otro equipo | ✔ por diseño | su costo asignado (doc 23) suma en el destino; sin prueba dedicada |
-| 71–72 Correctivos con gasto; costos pendientes | ✔ SQL | «25-32» (gasto `repair`), costo provisional |
-| 73–74 Costo proyectado del lote; capital frente a inventario existente | ✔ SQL + UI | capital, panel del plan |
-| 75 Transferencias duplicadas | ✔ existente | `unit_cost_allocations` (FASE 1) + idempotencia |
-| 76 Interrapidísimo fuera del costo físico | ✔ SQL | «…77, 80-81» |
-| 77–81 Finalizar, bloqueos, destino, sin publicar | ✔ SQL | «59…», «78-79» |
-| 82 Celular‑computador | ↻ Reutiliza la FASE 1 | estación y sesión validadas en todas las tablas nuevas; prueba física F2‑H1 |
-| 83 Dos empleados | ✔ SQL | diagnóstico retenido por responsable; herramienta única; F2‑H5 físico |
-| 84 Permisos | ✔ SQL | vendedor rechazado, técnico sin costos, solo el administrador aprueba |
-| 85 Reintentos | ✔ SQL | misma clave → sin duplicar |
-| 86 Fallo transaccional | ✔ por diseño | un comando = una transacción; las pruebas de rechazo verifican que no queda nada a medias |
-| 87–90 Regresión FASE 1, Reparación, productos, ventas | ✔ SQL completa + unitarias; E2E en §1.1 | |
+| 1–9 Herramientas de prueba | ✔ SQL + E2E | fase2-diagnostico «1-2», «3-4», «5, 9», «6», «7-8»; e2e diagnóstico |
+| 10–24 Preparación y diagnóstico | ✔ SQL + E2E | «10-11», «15», «17-18, 33», «19-23»; contrato «24» |
+| 25–34 Averías y correctivos | ✔ SQL + E2E | «25-32», «17-18, 33»; e2e |
+| 35–41 Buscador | ✔ SQL + E2E | planificación «35-41» |
+| 42–61 Planificación y compras | ✔ SQL + E2E | planificación «42-48», «49-54», «55-58», «59…», «60», «61, 51»; e2e plan |
+| 62–76 Instalación y costos | ✔ SQL | planificación «59, 62-66…»; cierre «ejemplo obligatorio» |
+| 77–81 Cierre y no publicación | ✔ SQL | «59…», «78-79» |
+| 82–83 Celular y dos empleados | ✔ SQL (concurrencia) · físico F2‑H1, F2‑H5 | |
+| 84–86 Permisos, reintentos y transacciones | ✔ SQL | idempotencia y rechazos en las tres suites |
+| 87–90 Regresión | ✔ SQL completa + unitarias + migraciones + E2E completa | §1 |
 
-## 3. Despliegue (cuando el propietario lo autorice)
+### 2.2 Cierre funcional y financiero
 
-1. **Respaldo** de producción con `pg_dump` 17 (imagen `postgres:17`, pooler IPv4), y comprobar `pg_restore --list`. Procedimiento del doc 20.
-2. **Ensayo**: restaurar el respaldo en local, aplicar las dos migraciones en orden y correr `tests/sql/fase2-*.test.mjs` contra una copia.
-3. **Aplicar en producción**, cada migración en su transacción:
-   - `20261210010000_fase2_diagnostico.sql`
-   - `20261210020000_fase2_planificacion.sql`
-   - Registrar ambas en `supabase_migrations.schema_migrations`.
-4. **Verificar**:
-   - RLS en las tablas nuevas y ninguna función nueva ejecutable por `anon`;
-   - `erp_fase2_settings.import_enabled=false`;
-   - las tablas previas con el mismo conteo.
-5. **Código**: merge a `main`; Vercel publica. Pruebas de humo: `/admin/fase2` y `/admin/taller`.
-6. **Configurar**:
-   - asignar propósitos a las ubicaciones (Fase 2 → Ajustes);
-   - registrar las herramientas (2 SSD SATA, 1 NVMe, 2 RAM) con sus etiquetas STUM/STUD.
+| Requisito | Estado | Evidencia |
+|---|---|---|
+| Regla financiera (fórmula, una sola fuente) | ✔ | `erp_unit_updated_cost`; cierre «ejemplo obligatorio · entrega personal» (270.000) |
+| Rentabilidad con costo actualizado y desglose | ✔ SQL + unitarias + E2E | `updatedCost.test.ts`; e2e «rentabilidad» |
+| Costo congelado al vender; sin recálculo retroactivo | ✔ SQL | cierre «el costo de la venta queda congelado» |
+| Ajuste autorizado, explícito y auditado | ✔ SQL | idem (solo administrador, auditoría, idempotente) |
+| Ventas anteriores conservan su valor | ✔ SQL + unitarias | cierre «ventas anteriores conservan su método» |
+| Provisional frente a definitiva; sin «utilidad neta» | ✔ unitarias + E2E | `updatedCost.test.ts`; e2e verifica que no aparece «Utilidad neta» |
+| Entrega personal: 230.000 | ✔ SQL + unitarias | |
+| Interrapidísimo: 195.000; descuento pendiente = provisional | ✔ SQL + unitarias | cierre «Interrapidísimo» |
+| Consignación agrupada | ✔ ya existente | `scripts/operational/transport.integration.mjs`; la rentabilidad lee asignaciones y diferencias |
+| Interrapidísimo fuera del costo físico | ✔ SQL | idem |
+| Ranuras de RAM (soldada, ocupadas, sin ranuras, máximo) | ✔ SQL | cierre «ranuras de RAM» |
+| Conexiones de almacenamiento (M.2 ≠ NVMe, integrado, 2,5" frente a M.2) | ✔ SQL | cierre «conexiones» |
+| Referencia por modelo sugerida, sin sobrescribir | ✔ SQL | cierre «referencia por modelo» |
+| Compras con restricciones; aprobación bloqueada si no se verifica | ✔ SQL + E2E | planificación «55-58»; e2e plan |
+| Precio: manual, cotización, último y promedio; proveedores | ✔ SQL | cierre «precio de referencia» |
+| Fotos opcionales en prueba, avería, correctivo y verificación | ✔ SQL + E2E | cierre «fotos»; e2e «ficha técnica y foto» |
+| FASE 1 íntegra | ✔ | suite SQL completa, migraciones 35/35, E2E completa |
 
-**Recuperación**: volver a desplegar en Vercel el commit anterior. Las migraciones son aditivas: se pueden dejar o hacer `drop` de las funciones nuevas y de los disparadores `product_units_tool_guard` y `product_units_reservation_guard`. Restaurar el respaldo es el último recurso.
+## 3. Procedimiento de despliegue (solo con autorización expresa del propietario)
 
-## 4. Riesgos
+### 3.1 Respaldo
+```bash
+mkdir -p ~/respaldos-fase2 && TS=$(date +%Y%m%d-%H%M%S)
+export PGPASSWORD='<contraseña de producción>'   # solo en esa terminal; no escribirla en archivos
+docker run --rm --network host -e PGPASSWORD -v "$HOME/respaldos-fase2:/r" postgres:17 pg_dump \
+  "postgresql://postgres.fxbtubhhevbigflsyvqz@aws-1-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require" \
+  --format=custom --schema=public --schema=storage --schema=auth --schema=supabase_migrations --file=/r/prod-antes-fase2-$TS.dump
+docker run --rm -v "$HOME/respaldos-fase2:/r" postgres:17 pg_restore --list /r/prod-antes-fase2-$TS.dump | tail -3   # debe listar sin error
+```
+Copiar el `.dump` fuera del computador (disco externo o nube privada).
 
-- Los disparadores nuevos sobre `product_units` (herramienta y reserva) afectan a toda escritura de piezas. La suite SQL completa pasa, pero hay que vigilar errores `fase2_component_reserved_other` en Reparación si se instala una pieza reservada para otro equipo (es el comportamiento buscado).
-- El localizador y el panel calculan el perfil de cada equipo al vuelo: funciona para cientos de equipos. Para miles, convendría una vista materializada.
-- La coincidencia de piezas depende de atributos registrados (tecnología, formato, capacidad, interfaz). Si faltan, la pieza se cuenta igual cuando el dato es desconocido, o se marca «compatibilidad por verificar».
+### 3.2 Ensayo de migraciones (sobre una copia, nunca en producción)
+1. Restaurar el respaldo en un PostgreSQL 17 local desechable, por ejemplo una base nueva dentro de `sistetecni-operational-test`: `pg_restore --no-owner --dbname=...`.
+2. Aplicar las 3 migraciones en orden con `psql -v ON_ERROR_STOP=1 -f`.
+3. Comprobar en la copia:
+   - mismos conteos de las tablas previas;
+   - `select count(*) from sale_unit_cost_snapshots` = 0 (las ventas anteriores no se tocan);
+   - ninguna función nueva ejecutable por `anon`;
+   - RLS activo en las tablas nuevas.
+4. Si algo falla, no se continúa.
 
-## 5. Limitaciones y pendientes reales
+### 3.3 Despliegue
+1. Aplicar las 3 migraciones en producción, en orden y cada una en su transacción, con `psql` 17 por el pooler IPv4.
+2. Registrarlas en `supabase_migrations.schema_migrations` (version, name).
+3. Merge de `feat/fase2-diagnostico` a `main` y push: Vercel publica.
+4. Primero la base y luego el código. El código tolera la falta de `erp_sale_cost_basis` (cae al método anterior), pero las pantallas de la FASE 2 necesitan sus funciones.
 
-- **Ranuras de RAM**: el ERP no las conoce. Si la diferencia no es un módulo estándar, se proponen módulos de reemplazo y se marca «verificar compatibilidad».
-- **Precio «promedio histórico»**: no se calcula; las fuentes son cotización, precio manual y último costo de compra.
-- **Proveedor sugerido** por línea: el campo existe, pero la interfaz no lo propone.
-- **Evidencia fotográfica** por resultado o avería: se usan las fotos opcionales del equipo (FASE 1), sin vínculo a una prueba específica.
-- **Botón «Subir informe»** del software de diagnóstico: el contrato y las funciones están listos; falta el botón (doc 27).
-- **Regla contable de despiece** (doc 23 §4): el costo actualizado ya aplica la fórmula de este requerimiento. Los reportes de rentabilidad existentes **no** se cambiaron: siguen con el costo histórico hasta que el propietario lo autorice.
-- **Interrapidísimo**: ya existe (`erp_shipping_*`, `sale_fee`). No se modificó.
+### 3.4 Verificación
+- Pruebas de humo, responden 200: `/`, `/catalog`, `/admin/login`, `/admin/taller`, `/admin/fase2`, `/admin/rentabilidad`.
+- Las APIs y funciones nuevas sin sesión deben rechazar.
+- `erp_fase2_settings.import_enabled=false`.
+- Rentabilidad: las ventas anteriores aparecen como «método anterior», con las mismas cifras que antes del despliegue (comparar 3 ventas).
+- Configurar:
+  - propósitos de las ubicaciones (Fase 2 → Ajustes);
+  - las 5 herramientas de prueba con sus etiquetas STUM/STUD.
+
+### 3.5 Recuperación ante fallos
+1. **Código**: en Vercel, «Promote» del despliegue anterior (`1987e19`). Es inmediato.
+2. **Base**: las migraciones son aditivas. Con el código anterior, las tablas y funciones nuevas no se usan.
+   - Si un disparador nuevo causa problemas, desactivarlo sin borrar datos: `alter table product_units disable trigger product_units_reservation_guard;` (también `product_units_tool_guard`, o `sale_items_cost_snapshot` en `sale_items`).
+   - Luego volver a la versión anterior de las funciones redefinidas, aplicando de nuevo su definición desde `20261210020000`.
+3. **Último recurso**: `pg_restore` del respaldo del paso 3.1. Se pierden los datos posteriores al respaldo: decisión del propietario.
+
+## 4. Pruebas físicas F2‑H1 a F2‑H6 con la versión local (antes de desplegar)
+
+Arranque (detalle en doc 24):
+```bash
+cd sistetecni-catalog2 && git checkout feat/fase2-diagnostico && npm ci
+docker start sistetecni-operational-test
+node scripts/operational/browser-services.mjs        # aplica las migraciones de la FASE 2 en la base local
+npm run pilot:seed                                   # cuentas piloto, ubicaciones y QR de ejemplo
+# Con celular (HTTPS obligatorio para la cámara): ver doc 24 §3 (mkcert, ERP_PILOT_ORIGIN…) y luego:
+npm run pilot:build && npm run pilot:start           # https://IP-DEL-COMPUTADOR:3443/admin/login
+```
+Preparación, una vez, como administrador:
+1. Activar el Taller.
+2. Fase 2 → Ajustes:
+   - marcar una ubicación «Pendientes de FASE 2», una «Bodega», una «Listos para alistamiento» y una «Herramientas de prueba»;
+   - Herramientas → registrar las 5 herramientas reales (2 SSD SATA, 1 NVMe, 2 RAM) con etiquetas STUM/STUD impresas.
+3. Recibir en la FASE 1 al menos 3 equipos reales de un mismo lote, uno de ellos que no encienda.
+
+| Prueba | Pasos | Resultado esperado |
+|---|---|---|
+| **F2‑H1** Celular | Vincular el celular a la estación. Escanear con el celular un equipo, una herramienta (STUM) y una ubicación (UBI). | El computador abre la ficha correcta; la herramienta y la ubicación se reconocen. |
+| **F2‑H2** RAM de pruebas | Iniciar el diagnóstico de un equipo sin RAM. Instalar físicamente la RAM de pruebas y registrarla. Hacer las pruebas. Devolverla. | Mientras está puesta aparece la alerta; no se puede aprobar sin devolverla. Al devolverla, queda «Disponible». |
+| **F2‑H3** Disco propio | Retirar el disco del equipo (indicando dónde queda guardado), probar con el SSD de pruebas y reinstalar el disco propio. | Sin despiece ni costo; el disco sigue en la configuración permanente. |
+| **F2‑H4** No enciende | Marcar «No enciende» con lo comprobado, reportar la avería, «No puedo solucionarla» y trasladar a Bodega. | Alerta roja al escanear el equipo; aparece en el panel como pendiente de correctivo. |
+| **F2‑H5** Dos empleados | Dos personas con dos celulares, cada una en un equipo distinto; luego intentar abrir el mismo equipo. | Cada estación ve solo lo suyo. En el mismo equipo, la segunda persona solo puede tomarlo escribiendo un motivo. |
+| **F2‑H6** Instalación real | Llenar la ficha técnica (ranuras y conexiones verificadas). Planificar el lote, reservar e instalar una RAM o disco real comprado, verificación final, Finalizar FASE 2. | La configuración y el costo actualizado cambian una sola vez. El equipo queda «FASE 2 completada — Listo para alistamiento», sin publicarse. |
+
+Anotar ✔ o ✘, con una foto de la pantalla si algo falla.
+
+## 5. Riesgos
+
+- Disparadores nuevos:
+  - `sale_items_cost_snapshot` actúa en cada venta nueva, solo agregando filas;
+  - `product_units_tool_guard` y `product_units_reservation_guard` afectan a toda escritura de piezas.
+  - La suite completa pasa; si algo inesperado ocurre, se pueden desactivar sin perder datos (§3.5).
+- El costo congelado depende de que los costos estén registrados **antes** de vender. Lo que llegue después va por ajuste auditado.
+- El localizador, el panel y el plan calculan perfiles al vuelo: bien para cientos de equipos; para miles convendría materializar.
+- La coincidencia de piezas depende de los atributos registrados. Sin ficha técnica, el plan marca «compatibilidad por verificar» y la compra definitiva exige verificar o aceptar explícitamente.
+
+## 6. Limitaciones y pendientes reales
+
+- **Botón «Subir informe»** del software de diagnóstico: no se habilita hasta que exista el software (decisión del propietario).
+- **Evidencia fotográfica**: es por prueba (código), avería, correctivo y verificación. No por cada resultado individual repetido.
+- **Proveedor sugerido**: se muestran los proveedores anteriores de piezas comparables; no se propone uno automáticamente.
+- **Inventario valorizado** (informe operativo): sigue con el valor de adquisición.
+- **Requieren intervención humana**: las pruebas físicas F2‑H1 a H6, la autorización de despliegue y cambiar la contraseña de la base de producción.

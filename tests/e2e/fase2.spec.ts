@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import sharp from "sharp";
 // Fixture ESM exclusivamente local, sin credenciales ni entornos remotos.
 import { appUrl, baseUrl, anonKey, serviceKey, testPassword } from "../../scripts/operational/browser-env.mjs";
 
@@ -120,9 +121,52 @@ test("plan por lote: objetivo, equipos, faltantes por RAM soldada y solicitud de
   await expect(page.getByText(/SOL-\d{6}/)).toBeVisible();
   await page.getByRole("button", { name: "Enviar a aprobación" }).click();
   await expect(page.getByText("Pendiente de aprobación")).toBeVisible();
+  // Sin ficha técnica la compatibilidad no está verificada: aprobar exige aceptarlo explícitamente con motivo.
+  await expect(page.getByText(/compatibilidad sin verificar/).first()).toBeVisible();
   await page.getByRole("button", { name: "Aprobar", exact: true }).click();
-  await expect(page.getByText(/Aprobar no crea inventario/)).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: /compatibilidad sin verificar/ }).last()).toBeVisible();
+  page.once("dialog", d => void d.accept("Modelos conocidos, se verifica al recibir"));
+  await page.getByRole("button", { name: "Aprobar sin verificar (con motivo)" }).click();
+  await expect(page.getByText(/Aprobada con compatibilidad sin verificar/)).toBeVisible();
   await page.screenshot({ path: "test-results/fase2-plan.png", fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});
+
+test("ficha técnica con ranuras y foto opcional de una avería", async ({ page }) => {
+  await login(page);
+  await page.goto(`${appUrl}/admin/taller?unit=${pc}`);
+  await page.getByRole("tab", { name: /Diagnóstico/ }).click();
+  await page.getByText(/Ficha técnica: ranuras de RAM/).click();
+  await page.getByLabel("Tecnología de RAM compatible").selectOption("DDR4");
+  await page.getByLabel("Ranuras extraíbles").fill("1");
+  await page.getByLabel("Verificación de RAM").selectOption("verified");
+  await page.getByRole("button", { name: "Agregar conexión" }).click();
+  await page.getByLabel("Conexión 1", { exact: true }).selectOption("sata25");
+  await page.getByRole("button", { name: "Guardar ficha", exact: true }).click();
+  await expect(page.getByText("Ficha técnica guardada.")).toBeVisible();
+  await expect(page.getByText(/disponibles 1/)).toBeVisible();
+  // Foto opcional en la avería ya solucionada: se guarda comprimida en el almacenamiento privado.
+  const png = await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 200, g: 30, b: 30 } } }).png().toBuffer();
+  await page.getByLabel("Foto de la avería (opcional)").first().setInputFiles({ name: "averia.png", mimeType: "image/png", buffer: png });
+  await expect(page.getByText("Foto guardada.").first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByAltText("Evidencia").first()).toBeVisible();
+});
+
+test("rentabilidad: costo actualizado congelado al vender y utilidad después de costos directos", async ({ page }) => {
+  const product = (await json("/rest/v1/products", "POST", { title: `Equipo F2 rentabilidad ${run}`, price: 500000, erp_stock_enabled: true }, token))[0];
+  const unit = (await json("/rest/v1/product_units", "POST", { product_id: product.id, unit_code: `RENT-${run}`, status: "available", acquisition_cost_cop: 200000 }, token))[0];
+  const sale = await rpc("erp_create_sale_with_units", { p_customer_id: null, p_customer_name: "Cliente FICTICIO", p_customer_document: "00001", p_customer_phone: "3000000000", p_customer_email: null,
+    p_items: [{ itemType: "catalog", productId: product.id, productUnitId: unit.id, unitPriceCop: 500000, quantity: 1 }], p_discount_cop: 0, p_payment_method: "transferencia", p_payment_status: "pagado",
+    p_warranty_months: 6, p_notes: "Prueba F2", p_idempotency_key: randomUUID() });
+  await login(page);
+  await page.goto(`${appUrl}/admin/rentabilidad`);
+  const card = page.locator("article").filter({ hasText: "Cliente FICTICIO" }).filter({ hasText: "costo actualizado congelado al vender" }).first();
+  await expect(card).toBeVisible({ timeout: 30000 });
+  await expect(card).toContainText("entrega personal");
+  await expect(card.getByText("Utilidad después de costos directos", { exact: true })).toBeVisible();
+  await expect(card).toContainText("Definitiva");
+  await expect(card).toContainText("300.000");
+  await expect(page.getByText(/Utilidad neta/)).toHaveCount(0);
+  void sale;
 });

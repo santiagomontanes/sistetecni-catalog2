@@ -1,6 +1,6 @@
 # 27 · Contrato futuro: software de diagnóstico de SISTETECNI → ERP
 
-Estado: **preparado y probado solo con archivos de ejemplo; desactivado** (`erp_fase2_settings.import_enabled=false`). No existe todavía el software, ni ejecutables, scripts de detección o pruebas automáticas.
+Estado: **preparado y probado solo con archivos de ejemplo; desactivado** (`erp_fase2_settings.import_enabled=false`). Decisión del propietario (2026-12-02): no se habilita el botón de importación hasta que exista el software real. El diagnóstico manual funciona con independencia de esta integración. No existe todavía el software, ni ejecutables, scripts de detección o pruebas automáticas.
 
 ## 1. Un solo modelo técnico
 

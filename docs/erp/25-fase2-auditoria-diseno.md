@@ -38,3 +38,17 @@ Clasificación: **1** existente y funcional · **2** necesita ampliación · **3
 - **Averías**: `workshop_faults` + `workshop_fault_events`. «Solucionada» solo con verificación.
 - **Planificación y compras** (doc 26): planes, objetivos, equipos, reservas, solicitudes de compra y capital.
 - **Permisos**: técnico (`inventory.manage`) diagnostica, usa herramientas, reporta y corrige; supervisor/bodega (`purchases.manage`) planifica y solicita; el **administrador** aprueba compras y registra capital; los costos solo con `profitability.view`.
+
+## 3. Auditoría del cierre funcional y financiero (2026-12-02)
+
+| Funcionalidad | Dónde | Clase | Decisión |
+|---|---|---|---|
+| Rentabilidad por venta | `src/lib/repositories/profitability.repository.ts` (TypeScript, en vivo): compra + todos los `cost_entries` del equipo + costos de la venta | 2 | Ventas nuevas: **costo actualizado congelado al vender** (`sale_unit_cost_snapshots`). Ventas anteriores: se conserva su método («legacy») sin recalcular. |
+| Rentabilidad por equipo | `/admin/rentabilidad/unidad/[id]` | 2 | Muestra el desglose del costo actualizado (congelado o vigente) y permite el ajuste auditado. |
+| Rentabilidad en Envíos | `ShippingStats` («Utilidad neta») | 5 | Renombrada a «Utilidad después de costos directos». Usa el costo actualizado. No era utilidad neta. |
+| Informe operativo | `erp_business_report` (valor de inventario por adquisición) | 1 | No cambia: es valor de inventario, no rentabilidad. |
+| Interrapidísimo | `erp_shipments`, `erp_shipping_transport`, consignaciones agrupadas (`erp_shipping_deposits`/`allocations`), `erp_shipping_differences` | 1 | Ya existía: descuento retenido, valor esperado, consignado y diferencias. Se completó solo la lectura para la rentabilidad. Sin clasificar = descuento desconocido = provisional. |
+| Entrega personal | Venta sin envío | 1 | Sin descuento de transportadora. |
+| Ranuras y conexiones | — | 4 | Nuevo: `unit_hardware_profiles` + referencias por modelo, solo sugeridas. |
+| Precio promedio y proveedores | — | 4 | Nuevo: compras comparables reales (`acquisition_cost_cop>0`). |
+| Fotos por prueba o avería | `erp_unit_photos.context` | 2 | Se agregan contextos y referencia; misma subida, compresión y almacenamiento privado. |
