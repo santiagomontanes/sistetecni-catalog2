@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { callAdminAction } from "@/lib/callAdminAction";
-import { commandWorkshop, createWorkshopLabelsJobPdf, readWorkshop, searchWorkshopComponents } from "@/app/admin/taller/actions";
+import { commandWorkshop, createWorkshopLabelsJobPdf, findLabelsByNumber, readWorkshop, searchWorkshopComponents, type LabelCandidate } from "@/app/admin/taller/actions";
 import { defaultSizeFor, pdfUrl } from "./labelOptions";
 import { parseLocationQr, parseQr } from "@/lib/workshop/validation";
 import { locationAllows, type WorkshopData, type WorkshopUnit } from "@/lib/workshop/types";
@@ -21,7 +21,7 @@ import ReceptionForm, { type ReceptionTemplate } from "./ReceptionForm";
 import StationLink from "@/components/workshop/StationLink";
 import UnitPhotos from "@/components/workshop/UnitPhotos";
 import UnitFinish from "@/components/workshop/UnitFinish";
-import { partKinds, partKindNames, unitName } from "@/lib/workshop/partKinds";
+import { partKinds, partKindNames, unitName, labelKindFromCode, labelKindName } from "@/lib/workshop/partKinds";
 import ExtraWork from "@/components/workshop/ExtraWork";
 import PartsReview, { type ReviewPayload, type SwapRequest } from "@/components/workshop/PartsReview";
 import RepairParts from "@/components/workshop/RepairParts";
@@ -77,7 +77,24 @@ export default function WorkshopPage() {
   useEffect(() => { const params = new URLSearchParams(window.location.search); const initial = params.get("unit"); if (initial) setUnitId(initial); const code = params.get("qr"); if (code) { setSearch(code); setQr(code); } }, []);
   useEffect(() => { dirty.current = false; void load(true); const timer = setInterval(() => void load(), 5000); const reconnect = () => void load(); window.addEventListener("online", reconnect); return () => { clearInterval(timer); window.removeEventListener("online", reconnect); }; }, [load]);
   const selectUnit = useCallback((id: string) => { if(dirty.current&&!window.confirm("Hay campos sin guardar. ¿Descartarlos y abrir la unidad seleccionada?"))return; dirty.current = false; setQr(""); setUnitId(id); setPhase(p => (p === "1" ? "2" : p)); window.history.replaceState(null, "", `/admin/taller?unit=${encodeURIComponent(id)}`); }, []);
-  const scan = useCallback((raw: string) => { const place = parseLocationQr(raw); if (place) { setLocCode(place); dirty.current = false; return; } const code = parseQr(raw); if (!code) { setError("Código QR no válido. Use el código STU impreso."); return; } setQr(code); setSearch(code); setBlankForm(false); dirty.current = false; }, []);
+  const [candidates, setCandidates] = useState<LabelCandidate[] | null>(null);
+  const openCode = useCallback((code: string) => { setQr(code); setSearch(code); setBlankForm(false); dirty.current = false; setCandidates(null); }, []);
+  // Solo número («98»): si hay varias etiquetas con ese número, se listan para elegir; si hay una, se abre; si no, se toma como equipo.
+  const scan = useCallback((raw: string) => {
+    const place = parseLocationQr(raw); if (place) { setLocCode(place); dirty.current = false; return; }
+    if (/^\s*\d{1,12}\s*$/.test(raw) && Number(raw) > 0) {
+      void (async () => {
+        const r = await callAdminAction(findLabelsByNumber, { number: raw.trim() });
+        const list = r.ok ? r.data : [];
+        if (list.length > 1) { setCandidates(list); return; }
+        if (list.length === 1) { openCode(list[0].code); return; }
+        const code = parseQr(raw); if (!code) { setError("Código QR no válido. Use el código STU impreso."); return; }
+        openCode(code);
+      })();
+      return;
+    }
+    const code = parseQr(raw); if (!code) { setError("Código QR no válido. Use el código STU impreso."); return; } openCode(code);
+  }, [openCode]);
   const [prepOpen, setPrepOpen] = useState(false); const [labelPreset, setLabelPreset] = useState<{ size: "ram"; n: number; kind: "ram" }>();
   const relay = useRef<((value: string) => void) | null>(null);
   const scanAndRelay = useCallback((raw: string) => { scan(raw); relay.current?.(raw); }, [scan]);
@@ -178,6 +195,7 @@ export default function WorkshopPage() {
     {error && <p role="alert" className="rounded bg-red-50 p-3 text-red-800">{error}</p>}
     {data && !data.enabled && <div className="rounded border border-amber-300 bg-amber-50 p-4"><p>El módulo está desactivado. Los datos existentes siguen disponibles.</p><button disabled={busy} className={button} onClick={() => { if (window.confirm("Activar el taller en este entorno después de verificar migraciones y pruebas?")) void command("configure", { enabled: true }); }}>Activar taller (solo administrador)</button></div>}
     <div className="flex flex-wrap gap-3"><form className="flex gap-2" onSubmit={e => { e.preventDefault(); scanAndRelay(String(new FormData(e.currentTarget).get("code"))); }}><input name="code" aria-label="Código QR" placeholder="STU-…, UBI:… o URL" className={field} /><button className={primary}>Abrir QR</button></form><CameraScanner onScan={scanAndRelay} /><select aria-label="Ver una ubicación" className={field} value="" onChange={e => { if (e.target.value) setLocCode(e.target.value); }}><option value="">Ver una ubicación…</option><option value={UNLOCATED}>Pendientes de ubicación</option>{locationChoices(locations).map(l => <option key={l.id} value={locations.find(x => x.id === l.id)?.code}>{l.path}</option>)}</select><Link className={button} href="/admin/inventario">Inventario existente</Link></div>
+    {candidates && <div className="w-full rounded-lg border border-border bg-white p-3 text-sm"><p className="font-medium">Varias etiquetas terminan en ese número. ¿Cuál quiere?</p><div className="mt-2 flex flex-wrap gap-2">{candidates.map(c => <button key={c.code} type="button" className={button} onClick={() => openCode(c.code)}>{c.code} · {labelKindName(labelKindFromCode(c.code) ?? "other")}{c.state === "assigned" ? ` · ${c.unitCode ?? "asignada"}` : " · libre (para registrar)"}</button>)}<button type="button" className="text-sm underline" onClick={() => setCandidates(null)}>Cancelar</button></div></div>}
     {locCode && <LocationView code={locCode} unit={unit ?? null} unitLocation={unit ? locationName(unit.location_id) : ""} onMove={async (locationId, reason) => !!(await command("move", versioned({ locationId, reason })))} onOpen={id => { setLocCode(null); selectUnit(id); }} onClose={() => setLocCode(null)} onCode={setLocCode} />}
     <div onChange={e => e.stopPropagation()}><StationLink unitId={unitId ?? null} onSelect={id => { if (!qrOpen.current) selectUnit(id); }} onRefresh={() => void load()} onScan={scan} sender={relay} onStation={setStation} /></div>
     {qr && qrInfo?.state === "void" && <p className="rounded bg-red-50 p-3">Etiqueta anulada. No puede reutilizarse.</p>}

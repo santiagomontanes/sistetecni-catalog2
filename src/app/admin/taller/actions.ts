@@ -287,6 +287,18 @@ export async function searchWorkshopComponents(input: { accessToken: unknown; qu
   } catch (error) { return failure(error); }
 }
 
+// Etiquetas vigentes con un número (98 → STU-000098, STUM-0098…) para elegir cuál cuando hay más de una.
+export type LabelCandidate = { code: string; kind: string; state: "free" | "assigned"; unitCode: string | null };
+export async function findLabelsByNumber(input: { accessToken: unknown; number: string }): Promise<WorkshopResult<LabelCandidate[]>> {
+  try {
+    const { client } = await requireErpPermission(input.accessToken, "inventory.read");
+    const parsed = z.object({ number: z.string().regex(/^\d{1,12}$/) }).parse(input);
+    const { data, error } = await client.rpc("erp_label_candidates", { p_number: parsed.number });
+    if (error) throw new Error(error.message);
+    return { ok: true, data: ((data ?? []) as { code: string; kind: string; state: "free" | "assigned"; unitCode: string | null }[]).map(c => ({ code: c.code, kind: c.kind, state: c.state, unitCode: c.unitCode })) };
+  } catch (error) { return failure(error); }
+}
+
 // Lotes abiertos para la recepción: número, proveedor y avance, sin precios (también para técnicos).
 export async function listOpenLots(input: { accessToken: unknown }): Promise<WorkshopResult<OpenLot[]>> {
   try {
