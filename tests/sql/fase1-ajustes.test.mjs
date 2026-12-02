@@ -33,6 +33,9 @@ test("FASE 1 ajustes", async t => {
     const labels = (await command(a, "qr_batch", { count: 4 })).labels.map(l => l.code);
 
     await t.test("estación y sesión en cada evento con vínculo válido; sin vínculo solo la sesión; sin sesión nada; el pasado no se inventa", async () => {
+      // Base compartida: lo que se compara es que estas acciones no agreguen estación a eventos pasados.
+      const startedAt = (await db.query("select now() t")).rows[0].t;
+      const oldStamped = Number((await db.query("select count(*) n from workshop_events where created_at < $1::timestamptz - interval '1 hour' and station is not null", [startedAt])).rows[0].n);
       const link = await one(desk, "select erp_station_link('create',$1::jsonb) r", [JSON.stringify({ station: `Mesa ${s}` })]);
       const pc = (await command(desk, "receive", { qrCode: labels[0], locationId: shelf, condition: "good", costCop: "200000", snapshot: snap([{ kind: "ram", capacityGb: 8, installation: "removable" }]) })).unitId;
       await command(desk, "move", { unitId: pc, version: await version(db, pc), locationId: shelf === drawer ? shelf : shelf, reason: "Mismo lugar, otro motivo" }).catch(() => undefined);
@@ -49,7 +52,7 @@ test("FASE 1 ajustes", async t => {
       assert.deepEqual([e2.station, typeof e2.session_id], [null, "string"]);
       const pc3 = (await command(noSession, "receive", { qrCode: labels[2], locationId: shelf, condition: "good", costCop: "1", snapshot: snap() })).unitId;
       assert.deepEqual((await db.query("select station,session_id from workshop_events where unit_id=$1", [pc3])).rows[0], { station: null, session_id: null });
-      assert.ok(Number((await db.query("select count(*) n from workshop_events where created_at < now() - interval '1 hour' and station is not null")).rows[0].n) === 0, "eventos viejos sin estación inventada");
+      assert.equal(Number((await db.query("select count(*) n from workshop_events where created_at < $1::timestamptz - interval '1 hour' and station is not null", [startedAt])).rows[0].n), oldStamped, "eventos viejos sin estación inventada");
       await one(desk, "select erp_station_link('revoke',$1::jsonb) r", [JSON.stringify({ id: link.id, token: link.token })]);
       await command(desk, "move", { unitId: pc, version: await version(db, pc), locationId: drawer, reason: "Tras revocar" });
       assert.equal((await db.query("select station from workshop_events where unit_id=$1 and event_type='move' order by created_at desc limit 1", [pc])).rows[0].station, null, "vínculo revocado ya no cuenta");
