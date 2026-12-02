@@ -12,12 +12,12 @@ Rama `feat/fase2-diagnostico`. **No desplegada.** No se ha hecho push ni se ha a
 | Unitarias (`npm run test:unit`) | 534/534 |
 | `tsc --noEmit` y `next lint` | sin errores (solo los avisos previos de `<img>`) |
 | E2E `tests/e2e/fase2.spec.ts` (navegador real, build de producción) | 2/2 |
-| E2E completa (regresión) | ver §1.1 |
+| E2E completa (regresión, 42 pruebas) | 41/42 a la primera; la falla se corrigió y su archivo pasa 7/7 (ver §1.1) |
 
 Nota: la prueba de la FASE 1 «el pasado no se inventa» revisaba todo el historial de la base compartida y fallaba por datos de corridas anteriores. Ahora compara el antes y el después de sus propias acciones.
 
 ### 1.1 Regresión E2E
-Se corre la suite E2E completa con el mismo build. El resultado se registra en el informe de entrega.
+Suite completa con el build de producción local: **41 pasaron y 1 falló** (10,6 min). La falla venía del cambio de nombre de la pestaña «Fase 2 · Revisión» a «Fase 2 · Diagnóstico»: `fase1-ajustes.spec.ts` buscaba el nombre viejo. Se actualizó el selector y ese archivo pasa **7/7**; `fase2.spec.ts` pasa **2/2**.
 
 ### 1.2 Pruebas que requieren hardware físico (pendientes, las hace el propietario)
 - **F2‑H1**: escanear con el celular un equipo, una herramienta (STUM/STUD) y una ubicación en la estación vinculada.

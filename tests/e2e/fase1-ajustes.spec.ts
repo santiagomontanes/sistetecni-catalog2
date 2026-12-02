@@ -122,7 +122,7 @@ test("estación en el historial, restricción de ubicación y despiece 200.000 =
   await page.getByPlaceholder("Motivo del traslado").fill("Traslado con estación");
   await page.getByRole("button", { name: "Guardar movimiento", exact: true }).click();
   await expect.poll(async () => (await rest(`workshop_events?unit_id=eq.${pc}&event_type=eq.move&select=station,session_id`))[0]?.station, { timeout: 15000 }).toBe(`Mesa ${run}`);
-  await page.getByRole("tab", { name: /Revisión/ }).click();
+  await page.getByRole("tab", { name: /Diagnóstico/ }).click();
   await page.getByText("Historial de movimientos y cambios", { exact: true }).click();
   await expect(page.getByText(new RegExp(`Traslado con estación · estación Mesa ${run}`))).toBeVisible({ timeout: 15000 });
 
