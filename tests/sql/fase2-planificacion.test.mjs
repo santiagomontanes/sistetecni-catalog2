@@ -102,7 +102,8 @@ test("FASE 2 · planificación, compras, instalación y cierre", async t => {
       await plan(S, "request_submit", { requestId: req.id });
       await assert.rejects(plan(S, "request_status", { requestId: req.id, status: "approved" }), /erp_forbidden/);
       const before = Number(await one(db, "select count(*) r from product_units"));
-      await plan(a, "request_status", { requestId: req.id, status: "approved" });
+      await assert.rejects(plan(a, "request_status", { requestId: req.id, status: "approved" }), /fase2_request_unverified/, "sin ranuras verificadas no se aprueba la compra definitiva");
+      await plan(a, "request_status", { requestId: req.id, status: "approved", acceptUnverified: true, reason: "Modelos conocidos, se verificará al recibir" });
       assert.equal(Number(await one(db, "select count(*) r from product_units")), before, "aprobar no inventa piezas");
       assert.equal(Number(await one(db, "select count(*) r from lot_capital_entries where request_id=$1", [req.id])), 0, "ni registra capital");
       assert.equal((await one(S, "select erp_plan_summary($1) r", [p])).groups.find(x => x.groupKey === "ram|DDR3|SODIMM|4").shortageProjected, 0);
