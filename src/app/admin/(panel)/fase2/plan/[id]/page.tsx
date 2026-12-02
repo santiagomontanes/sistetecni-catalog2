@@ -64,6 +64,10 @@ export default function PlanPage() {
         {s.plan.status === "draft" && <button className={primary} disabled={busy} onClick={() => void run("plan_approve", { planId }, "Plan aprobado. Ya puede reservar e instalar.")}>Aprobar plan</button>}
         <button className={btn} disabled={busy} onClick={() => { const reason = window.prompt("¿Por qué se cancela? Se liberan todas las reservas."); if (reason) void run("plan_cancel", { planId, reason }, "Plan cancelado y reservas liberadas."); }}>Cancelar plan</button></div>}
     </header>
+    {s.infeasible.length > 0 && <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900"><strong>Objetivos técnicamente imposibles (el plan no se puede aprobar así):</strong>
+      <ul className="mt-1 list-disc pl-5">{s.infeasible.map(u => <li key={u.code}>{u.code}: {u.blocked.map(b => b.detail).join("; ")}</li>)}</ul>
+      <p className="mt-1">Cambie el objetivo de esos equipos, quítelos del plan o corrija su ficha técnica en el Taller.</p></div>}
+    {s.compatibilityPending && <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Hay faltantes con compatibilidad sin verificar (ranuras o conexiones desconocidas). Verifique la ficha técnica de esos equipos antes de aprobar la compra definitiva.</p>}
     {msg && <p role={msg.tone === "error" ? "alert" : "status"} className={`rounded-lg px-3 py-2 text-sm ${msg.tone === "error" ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800"}`}>{msg.text}</p>}
 
     <section className={card}><h2 className="font-semibold">Configuraciones objetivo</h2>
@@ -99,7 +103,7 @@ export default function PlanPage() {
           <td>{u.status === "planned" && !closed ? <select aria-label={`Objetivo de ${u.code}`} className="rounded border border-border px-1 py-0.5 text-xs" value={u.targetId} onChange={e => void run("plan_assign", { planId, targetId: e.target.value, unitIds: [u.unitId] }, "Objetivo cambiado.")}>{s.targets.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select> : u.target}</td>
           <td className="text-xs">RAM {String(u.profile.ramGb)} GB {String(u.profile.ramTech ?? "")}{Number(u.profile.ramSolderedGb) > 0 ? ` (${String(u.profile.ramSolderedGb)} soldada)` : ""}<br />{(u.profile.storage as { gb: number; type: string; interface: string }[] ?? []).map(x => `${x.type ?? ""} ${x.interface ?? ""} ${x.gb} GB`).join(" + ") || "Sin disco"}</td>
           <td className="text-xs">{u.keep.map(k => `${k.code} (${k.gb} GB)`).join(", ") || "—"}</td><td className="text-xs">{u.remove.map(k => `${k.code} (${k.gb} GB)`).join(", ") || "—"}</td>
-          <td className="text-xs">{u.needs.map(n => <div key={n.groupKey}>{groupName(n.groupKey)}{n.compatibilityPending ? " · verificar compatibilidad" : ""}</div>)}{u.needs.length === 0 && "Nada"}</td>
+          <td className="text-xs">{u.needs.map(n => <div key={n.groupKey}>{groupName(n.groupKey)}{n.compatibilityPending ? " · verificar compatibilidad" : ""}</div>)}{u.needs.length === 0 && u.blocked.length === 0 && "Nada"}{u.blocked.map(b => <div key={b.code} className="font-medium text-red-700">✕ {b.detail}</div>)}{!u.hardware && <div className="text-amber-800">Ficha técnica sin registrar</div>}</td>
           <td className="text-xs">{u.reserved.map(r => <div key={r.id}>{r.code} <button className="underline" disabled={busy} onClick={() => { const reason = window.prompt("Motivo para liberar la reserva"); if (reason) void run("reserve_release", { reservationId: r.id, reason }, "Reserva liberada."); }}>liberar</button></div>)}</td>
           <td className="text-xs">{u.status === "completed" ? "FASE 2 completada" : stageLabels[u.stage]}</td>
           <td>{u.status === "planned" && !closed && <button className="text-xs underline" disabled={busy} onClick={() => void run("plan_release_unit", { planId, unitId: u.unitId, reason: "Retirado del plan" }, "Equipo retirado del plan.")}>quitar</button>}</td>
@@ -113,7 +117,7 @@ export default function PlanPage() {
         <tbody>{s.groups.map(g => <tr key={g.groupKey} className="border-t border-border">
           <td className="py-2">{groupName(g.groupKey)}{g.compatibilityPending && <div className="text-xs text-amber-800">Compatibilidad por verificar</div>}</td>
           <td>{g.required}</td><td>{g.reserved}</td><td>{g.available}</td><td>{g.pendingPurchase}</td><td className={g.shortageNow ? "font-semibold text-red-700" : ""}>{g.shortageNow}</td><td>{g.shortageProjected}</td>
-          {fin && <><td><PriceCell g={g} disabled={busy || closed} onSave={(unitCost, source) => run("plan_price", { planId, groupKey: g.groupKey, unitCost, source }, "Precio guardado.")} /></td><td>{g.capital == null ? (g.shortageNow ? "pendiente de cotizar" : "—") : cop(g.capital)}</td></>}
+          {fin && <><td><PriceCell g={g} disabled={busy || closed} onSave={(unitCost, source) => run("plan_price", { planId, groupKey: g.groupKey, unitCost, source }, "Precio de referencia guardado.")} /></td><td>{g.capital == null ? (g.shortageNow ? "pendiente de cotizar" : "—") : cop(g.capital)}</td></>}
           <td>{!closed && g.available > 0 && g.reserved < g.required && <button className={btn} disabled={busy} onClick={() => void autoReserve(g)}>Reservar disponibles</button>}</td>
         </tr>)}</tbody></table></div>
       {fin && <p className="mt-2 text-sm">Capital adicional estimado: <strong>{s.capitalIncomplete ? (Number(s.capitalRequired) > 0 ? `${cop(s.capitalRequired)} + faltantes pendientes de cotizar` : "pendiente de cotizar") : cop(s.capitalRequired)}</strong>. Las piezas que ya están en inventario no son dinero nuevo.</p>}
@@ -125,6 +129,7 @@ export default function PlanPage() {
         <div className="flex flex-wrap items-center gap-2"><strong>{q.number}</strong><span className="rounded bg-surface px-2 py-0.5 text-xs">{requestStatus[q.status] ?? q.status}</span>{fin && <span>Presupuesto {q.incomplete ? (Number(q.budget) > 0 ? `${cop(q.budget)} + por cotizar` : "pendiente de cotizar") : cop(q.budget)}</span>}
           {q.status === "draft" && <button className={btn} disabled={busy} onClick={() => void run("request_submit", { requestId: q.id }, "Enviada a aprobación.")}>Enviar a aprobación</button>}
           {isAdmin && q.status === "pending_approval" && <button className={btn} disabled={busy} onClick={() => void run("request_status", { requestId: q.id, status: "approved" }, "Aprobada. Aprobar no crea inventario ni registra capital.")}>Aprobar</button>}
+          {isAdmin && q.status === "pending_approval" && s.compatibilityPending && <button className={btn} disabled={busy} onClick={() => { const reason = window.prompt("La compatibilidad no está verificada. ¿Por qué se aprueba igual?"); if (reason) void run("request_status", { requestId: q.id, status: "approved", acceptUnverified: true, reason }, "Aprobada con compatibilidad sin verificar (queda registrado el motivo)."); }}>Aprobar sin verificar (con motivo)</button>}
           {isAdmin && q.status === "approved" && <button className={btn} disabled={busy} onClick={() => void run("request_status", { requestId: q.id, status: "in_progress" }, "Compra en proceso.")}>Marcar compra en proceso</button>}
           {isAdmin && !["received", "cancelled"].includes(q.status) && <button className={btn} disabled={busy} onClick={() => { const reason = window.prompt("Motivo de la cancelación"); if (reason) void run("request_status", { requestId: q.id, status: "cancelled", reason }, "Solicitud cancelada."); }}>Cancelar</button>}</div>
         <ul className="mt-1 text-xs">{q.lines.map(l => <li key={l.id} className="flex flex-wrap items-center gap-2">{groupName(l.groupKey)} · {l.received}/{l.quantity} recibidas{fin && l.unitCost ? ` · ${cop(l.unitCost)} c/u (${l.source})` : ""}
@@ -185,10 +190,15 @@ function AssignBar({ targets, busy, disabled, onAssign }: { targets: Target[]; b
 
 function PriceCell({ g, disabled, onSave }: { g: Group; disabled: boolean; onSave: (unitCost: string, source: string) => Promise<unknown> }) {
   const [v, setV] = useState(g.unitCost == null ? "" : String(g.unitCost));
-  const sourceLabel: Record<string, string> = { quote: "cotización", manual: "manual", last_purchase: "último costo de compra", average: "promedio histórico", pending_quote: "pendiente de cotizar" };
-  return <div className="flex flex-col gap-1"><div className="flex gap-1"><input aria-label={`Precio de ${groupName(g.groupKey)}`} inputMode="numeric" value={v} onChange={e => setV(e.target.value.replace(/\D/g, ""))} className="w-24 rounded border border-border px-1 py-0.5 text-xs" placeholder="COP" />
-    <button className="text-xs underline" disabled={disabled} onClick={() => void onSave(v, "quote")}>cotización</button><button className="text-xs underline" disabled={disabled} onClick={() => void onSave(v, "manual")}>manual</button></div>
-    <span className="text-xs text-muted">{sourceLabel[g.costSource] ?? g.costSource}</span></div>;
+  const sourceLabel: Record<string, string> = { quote: "cotización", manual: "precio manual", last_purchase: "último costo de compra", average: "costo promedio histórico", pending_quote: "pendiente de cotizar" };
+  const day = (d: string | null | undefined) => (d ? new Date(d).toLocaleDateString("es-CO") : "");
+  return <div className="flex flex-col gap-1 text-xs"><div className="flex gap-1"><input aria-label={`Precio de ${groupName(g.groupKey)}`} inputMode="numeric" value={v} onChange={e => setV(e.target.value.replace(/\D/g, ""))} className="w-24 rounded border border-border px-1 py-0.5" placeholder="COP" />
+    <button className="underline" disabled={disabled || !v} onClick={() => void onSave(v, "quote")}>cotización</button><button className="underline" disabled={disabled || !v} onClick={() => void onSave(v, "manual")}>manual</button></div>
+    <span className="text-muted">Usado: {sourceLabel[g.costSource] ?? g.costSource}{g.costDate ? ` · ${day(g.costDate)}` : ""}</span>
+    {g.lastPurchase && <button className="text-left underline" disabled={disabled} onClick={() => void onSave(String(g.lastPurchase!.cost), "last_purchase")}>Último: {cop(g.lastPurchase.cost)} ({day(g.lastPurchase.date)})</button>}
+    {g.average && <button className="text-left underline" disabled={disabled} onClick={() => void onSave(String(g.average!.cost), "average")}>Promedio: {cop(g.average.cost)} de {g.average.count} compra(s) {day(g.average.from)}–{day(g.average.to)}</button>}
+    {g.suppliers.length > 0 && <span className="text-muted">Proveedores anteriores: {g.suppliers.join(", ")}</span>}
+  </div>;
 }
 
 function ReceiveLine({ disabled, onReceive }: { disabled: boolean; onReceive: (code: string) => Promise<void> }) {

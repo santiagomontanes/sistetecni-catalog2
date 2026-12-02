@@ -33,7 +33,7 @@ export default function ShippingStats({ read }: { read: Read }) {
       let costBySale = new Map<string, number>(); let costsOk = false;
       try {
         const prof = await callAdminAction(listProfitability, { limit: 200 });
-        if (prof.ok) { costsOk = true; costBySale = new Map(prof.data.sales.filter((x) => x.costingStatus !== "missing_acquisition_cost").map((x) => [x.saleId, x.acquisitionCostCop + x.unitExtraCostsCop])); }
+        if (prof.ok) { costsOk = true; costBySale = new Map(prof.data.sales.filter((x) => x.costingStatus !== "missing_acquisition_cost").map((x) => [x.saleId, x.knownCostCop - x.saleCostsCop])); }
       } catch { /* sin permiso de rentabilidad: solo promedios de envío */ }
       const perMonth = new Map<string, Month>();
       for (const sh of all) {
@@ -75,12 +75,12 @@ export default function ShippingStats({ read }: { read: Read }) {
     {rows.length > 1 && card(total)}
     <h3 className="pt-2 text-lg font-semibold">Por mes: lo que se queda la transportadora y tu rentabilidad</h3>
     {noCosts && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">Tu rol no ve costos de equipos: se muestran solo los valores de envío.</p>}
-    <div className="overflow-x-auto rounded-2xl border border-border bg-white"><table className="w-full min-w-[820px] text-sm"><thead className="bg-surface text-left"><tr>{["Mes", "Envíos", "Ventas", "Se queda la transportadora", "Te llega", "Costo de equipos", "Utilidad bruta", "Utilidad neta", "Margen neto"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead><tbody>
+    <div className="overflow-x-auto rounded-2xl border border-border bg-white"><table className="w-full min-w-[820px] text-sm"><thead className="bg-surface text-left"><tr>{["Mes", "Envíos", "Ventas", "Se queda la transportadora", "Te llega", "Costo actualizado de equipos", "Venta − costo del equipo", "Utilidad después de costos directos", "Margen después de costos directos"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead><tbody>
       {[...months, ...(months.length > 1 ? [months.reduce((t, m) => ({ key: "total", n: t.n + m.n, sale: t.sale + m.sale, withheld: t.withheld + m.withheld, equipment: t.equipment + m.equipment, costed: t.costed + m.costed, saleCosted: t.saleCosted + m.saleCosted, withheldCosted: t.withheldCosted + m.withheldCosted }), { key: "total", n: 0, sale: ZERO, withheld: ZERO, equipment: ZERO, costed: 0, saleCosted: ZERO, withheldCosted: ZERO } as Month)] : [])].map((m) => {
         const complete = m.costed === m.n; const gross = m.saleCosted - m.equipment; const net = gross - m.withheldCosted; const pct = m.saleCosted > ZERO ? Number((net * BigInt(1000)) / m.saleCosted) / 10 : 0;
         return <tr key={m.key} className={`border-t border-border ${m.key === "total" ? "bg-surface font-semibold" : ""}`}><td className="px-3 py-2">{m.key === "total" ? "Total" : m.key === "sin-fecha" ? "Sin fecha" : monthName(m.key)}</td><td className="px-3 py-2">{m.n}</td><td className="px-3 py-2">{cop(m.sale)}</td><td className="px-3 py-2">{cop(m.withheld)}</td><td className="px-3 py-2 text-green-700">{cop(m.sale - m.withheld)}</td><td className="px-3 py-2">{m.costed ? cop(m.equipment) : "—"}</td><td className="px-3 py-2">{m.costed ? cop(gross) : "—"}</td><td className="px-3 py-2">{m.costed ? cop(net) : "—"}</td><td className="px-3 py-2">{m.costed ? `${pct}%` : "—"}{m.costed > 0 && !complete && <span title="Hay envíos sin costo de compra registrado" className="ml-1 text-amber-700">*</span>}</td></tr>;
       })}</tbody></table></div>
-    <p className="text-sm text-muted"><strong>Utilidad bruta</strong> = venta − costo del equipo (compra + mejoras). <strong>Utilidad neta</strong> = bruta − lo que la transportadora descuenta (comisión y envío). <strong>Total</strong> = suma de todos los meses. Con <span className="text-amber-700">*</span>, algunos envíos no tienen costo de compra y esa parte no cuenta en bruta ni neta.</p>
+    <p className="text-sm text-muted"><strong>Venta − costo del equipo</strong> usa el costo actualizado (histórico − piezas retiradas + piezas instaladas + gastos directos; congelado al vender). <strong>Utilidad después de costos directos</strong> = lo anterior − lo que la transportadora descuenta (comisión y envío). No es utilidad neta: no descuenta gastos generales ni impuestos. <strong>Total</strong> = suma de todos los meses. Con <span className="text-amber-700">*</span>, algunos envíos no tienen costo de compra y esa parte no cuenta en bruta ni neta.</p>
     {rows.length > 1 && <h3 className="pt-2 text-lg font-semibold">Por transportadora</h3>}{rows.length > 1 ? rows.map(card) : null}
   </section>;
 }

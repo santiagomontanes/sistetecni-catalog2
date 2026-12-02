@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { callAdminAction } from "@/lib/callAdminAction";
 import { fase2Command, getUnitCost, listTools, planCommand, readFase2Unit } from "@/app/admin/fase2/actions";
+import HardwareProfilePanel from "./HardwareProfilePanel";
+import EvidencePhotos from "./EvidencePhotos";
 import { cop, faultStatusLabels, powerLabels, resultLabels, severityLabels, type Fase2Unit, type Fault, type PowerResult, type Severity, type TestResult, type Tool, type UpdatedCost } from "@/lib/fase2/types";
 
 type Part = { id: string; unit_code: string; asset_kind: string; component_attributes?: Record<string, unknown> | null };
@@ -74,6 +76,8 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
         <ul className="mt-1 list-disc pl-5">{data.alerts.faults.map(f => <li key={f.id}>{f.description} — {faultStatusLabels[f.status]} ({severityLabels[f.severity]})</li>)}</ul></div>}
       {data.alerts.toolsInstalled > 0 && <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">Hay {data.alerts.toolsInstalled} herramienta(s) de prueba instalada(s) en este equipo. Devuélvala(s) antes de cerrar.</p>}
       {msg && <p role={msg.tone === "error" ? "alert" : "status"} className={`rounded-lg px-3 py-2 text-sm ${msg.tone === "error" ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800"}`}>{msg.text}</p>}
+
+      <HardwareProfilePanel unitId={unitId} />
 
       <div className={card}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -150,7 +154,7 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
                   <input name="method" placeholder="Método o programa" className="w-40 rounded border border-border px-2 py-1" />
                   <input name="note" placeholder="Observación" defaultValue={r?.note ?? ""} className="min-w-40 flex-1 rounded border border-border px-2 py-1" />
                   <button className={btn} disabled={busy}>Guardar detalle</button>
-                </form></details>
+                </form><div className="mt-1"><EvidencePhotos unitId={unitId} context="diagnosis_test" refId={t.code} label="Foto de la prueba (opcional)" /></div></details>
             </li>; })}</ul></fieldset>)}
 
           <div className="flex flex-wrap gap-2 border-t border-border pt-3">
@@ -161,7 +165,7 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
         </div>}
       </div>
 
-      <FaultsSection faults={data.faults} busy={busy} diagnosisId={d?.id} tests={data.tests} draft={faultDraft} clearDraft={() => setFaultDraft(null)}
+      <FaultsSection unitId={unitId} faults={data.faults} busy={busy} diagnosisId={d?.id} tests={data.tests} draft={faultDraft} clearDraft={() => setFaultDraft(null)}
         onCreate={p => f2("fault_create", { unitId, ...p }, "Avería registrada.")} onAction={(a, p, ok) => f2(a, p, ok)} />
 
       {cost && <div className={card}><h3 className="font-semibold">Costo actualizado {cost.provisional && <span className="ml-1 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">provisional</span>}</h3>
@@ -176,8 +180,8 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
   );
 }
 
-function FaultsSection({ faults, busy, diagnosisId, tests, draft, clearDraft, onCreate, onAction }: {
-  faults: Fault[]; busy: boolean; diagnosisId?: string; tests: Fase2Unit["tests"]; draft: { test?: string; category: string; description: string } | null; clearDraft: () => void;
+function FaultsSection({ unitId, faults, busy, diagnosisId, tests, draft, clearDraft, onCreate, onAction }: {
+  unitId: string; faults: Fault[]; busy: boolean; diagnosisId?: string; tests: Fase2Unit["tests"]; draft: { test?: string; category: string; description: string } | null; clearDraft: () => void;
   onCreate: (p: Record<string, unknown>) => Promise<unknown>; onAction: (action: string, p: Record<string, unknown>, ok: string) => Promise<unknown> }) {
   const open = faults.filter(f => f.status !== "solved"), solved = faults.filter(f => f.status === "solved");
   return <div className={card}>
@@ -196,6 +200,7 @@ function FaultsSection({ faults, busy, diagnosisId, tests, draft, clearDraft, on
     <ul className="mt-3 space-y-3">{[...open, ...solved].map(f => <li key={f.id} className={`rounded-lg border p-3 text-sm ${f.status === "solved" ? "border-border opacity-70" : f.blocking ? "border-red-300" : "border-amber-300"}`}>
       <div className="flex flex-wrap items-center gap-2"><strong>{f.description}</strong><span className="rounded bg-surface px-2 py-0.5 text-xs">{faultStatusLabels[f.status]}</span>
         <span className="text-xs text-muted">{f.category} · {severityLabels[f.severity]}{f.blocking ? " · bloqueante" : ""}</span></div>
+      <div className="mt-1"><EvidencePhotos unitId={unitId} context="fault" refId={f.id} label="Foto de la avería (opcional)" /></div>
       {(f.cause || f.possible_solution || f.parts_needed) && <p className="mt-1 text-xs text-muted">{[f.cause && `Causa: ${f.cause}`, f.possible_solution && `Posible solución: ${f.possible_solution}`, f.parts_needed && `Repuesto: ${f.parts_needed}`].filter(Boolean).join(" · ")}</p>}
       {f.status !== "solved" && f.status !== "verification_pending" && <details className="mt-2"><summary className="cursor-pointer text-sm font-medium">Sé solucionarla: registrar correctivo</summary>
         <form className="mt-2 grid gap-2 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); const fd = new FormData(e.currentTarget); void onAction("fault_corrective", { faultId: f.id, version: f.row_version, cause: fd.get("cause") || undefined, procedure: fd.get("procedure"),
@@ -203,9 +208,11 @@ function FaultsSection({ faults, busy, diagnosisId, tests, draft, clearDraft, on
           <input name="cause" placeholder="Causa identificada" className={field} /><input name="procedure" required minLength={3} placeholder="Procedimiento realizado" className={field} />
           <input name="components" placeholder="Piezas intervenidas (códigos)" className={field} /><input name="minutes" inputMode="numeric" placeholder="Minutos (opcional)" className={field} />
           <input name="cost" inputMode="numeric" placeholder="Gasto directo COP (vacío = sin gasto)" className={field} /><button className={btn} disabled={busy}>Registrar correctivo</button>
+          <div className="sm:col-span-2"><EvidencePhotos unitId={unitId} context="corrective" refId={f.id} label="Foto del correctivo (opcional)" /></div>
           <p className="text-xs text-muted sm:col-span-2">Si usó un repuesto del inventario, instálelo en «Reparación» o en «Componentes» del Taller: así se descuenta y transfiere su costo una sola vez.</p>
         </form></details>}
       {f.status === "verification_pending" && <form className="mt-2 flex flex-wrap gap-2" onSubmit={e => e.preventDefault()}>
+        <EvidencePhotos unitId={unitId} context="verification" refId={f.id} label="Foto de la verificación (opcional)" />
         <input id={`v-${f.id}`} placeholder="Resultado de la nueva prueba" className={`${field} min-w-60 flex-1`} />
         <button type="button" className={btn} disabled={busy} onClick={() => { const note = (document.getElementById(`v-${f.id}`) as HTMLInputElement).value; void onAction("fault_verify", { faultId: f.id, version: f.row_version, passed: true, note }, "Avería solucionada y verificada."); }}>Verificada: funciona</button>
         <button type="button" className={btn} disabled={busy} onClick={() => { const note = (document.getElementById(`v-${f.id}`) as HTMLInputElement).value; void onAction("fault_verify", { faultId: f.id, version: f.row_version, passed: false, note }, "Sigue fallando: vuelve a pendiente de correctivo."); }}>Sigue fallando</button>

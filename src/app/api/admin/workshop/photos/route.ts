@@ -10,9 +10,9 @@ const headers={"Cache-Control":"private, no-store"};
 function token(r:Request){return r.headers.get("authorization")?.replace(/^Bearer /,"");}
 export async function GET(request:Request){
  try{const {client}=await requireErpPermission(token(request),"inventory.read");const id=z.string().uuid().parse(new URL(request.url).searchParams.get("unit"));
- const {data,error}=await client.from("erp_unit_photos").select("id,path,created_at,context").eq("unit_id",id).order("created_at",{ascending:false}).limit(100);
+ const {data,error}=await client.from("erp_unit_photos").select("id,path,created_at,context,context_ref").eq("unit_id",id).order("created_at",{ascending:false}).limit(100);
  if(error)throw error;
- const admin=getAdminClient();const photos=await Promise.all((data??[]).map(async p=>{const {data:s,error:e}=await admin.storage.from("workshop-private").createSignedUrl(p.path,120);if(e)throw e;return {id:p.id,url:s.signedUrl,createdAt:p.created_at,context:p.context};}));
+ const admin=getAdminClient();const photos=await Promise.all((data??[]).map(async p=>{const {data:s,error:e}=await admin.storage.from("workshop-private").createSignedUrl(p.path,120);if(e)throw e;return {id:p.id,url:s.signedUrl,createdAt:p.created_at,context:p.context,contextRef:p.context_ref};}));
  return NextResponse.json({photos},{headers});
  }catch{return NextResponse.json({error:"No se pudo acceder a las fotos privadas."},{status:403,headers});}
 }
@@ -26,7 +26,9 @@ export async function POST(request:Request){
  const check=await client.rpc("erp_workshop_read",{p_unit_id:unit,p_search:"",p_offset:0});if(check.error)throw check.error;
  const path=`units/${unit}/${randomUUID()}.${mime==="image/jpeg"?"jpg":mime.split("/")[1]}`;
  const store=getAdminClient().storage.from("workshop-private");const up=await store.upload(path,bytes,{contentType:mime,upsert:false});if(up.error)throw up.error;
- const saved=await client.rpc("erp_unit_photo_add",{p_unit:unit,p_path:path,p_mime:mime,p_bytes:file.size});
+ // FASE 2: foto opcional de una prueba, avería, correctivo o verificación (mismo almacenamiento privado).
+ const ctx=z.enum(["diagnosis_test","fault","corrective","verification"]).optional().parse(form.get("context")||undefined);const ref=ctx?z.string().min(2).max(80).parse(form.get("ref")):null;
+ const saved=ctx?await client.rpc("erp_unit_photo_add_context",{p_unit:unit,p_path:path,p_mime:mime,p_bytes:file.size,p_context:ctx,p_ref:ref}):await client.rpc("erp_unit_photo_add",{p_unit:unit,p_path:path,p_mime:mime,p_bytes:file.size});
  if(saved.error){await store.remove([path]);throw saved.error;}
  return NextResponse.json({id:saved.data},{headers});
  }catch{return NextResponse.json({error:"No se guardó la foto. Comprueba permisos, conexión y activación del taller."},{status:400,headers});}

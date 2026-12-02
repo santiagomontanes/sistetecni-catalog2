@@ -57,6 +57,12 @@ const messages: Record<string, string> = {
   fase2_import_invalid: "El archivo no cumple el formato sistetecni.diagnostic/1.",
   fase2_already_completed: "Este equipo ya completó la FASE 2.",
   fase2_finish_blocked: "Todavía no se puede cerrar la FASE 2",
+  fase2_plan_infeasible: "El plan tiene objetivos técnicamente imposibles (ranuras, máximo de RAM o conexión de disco). Cámbielos o quite esos equipos",
+  fase2_request_unverified: "Hay piezas con compatibilidad sin verificar. Verifique la ficha técnica de los equipos o apruebe aceptándolo explícitamente con un motivo.",
+  fase2_reference_requires_verified: "Para compartir la ficha con el modelo, marque como verificada la sección de RAM o de almacenamiento.",
+  fase2_model_unknown: "El equipo no tiene marca y modelo registrados: no se puede crear una referencia por modelo.",
+  fase2_port_invalid: "Tipo de conexión de almacenamiento no válido.",
+  fase2_sale_item_missing: "No encontré ese ítem de venta.",
 };
 
 function failure(error: unknown): Fase2Result<never> {
@@ -113,6 +119,21 @@ export async function getPlan(input: { accessToken: unknown; planId: string }) {
 }
 export async function getUnitCost(input: { accessToken: unknown; unitId: string }) {
   try { return rpc<UpdatedCost>(input.accessToken, "profitability.view", "erp_unit_cost_view", { p_unit: uuid.parse(input.unitId) }); } catch (error) { return failure(error); }
+}
+export type HardwareProfile = { profile: Record<string, unknown> | null; modelKey: string | null;
+  derived: { ramSolderedGb: number; ramTech: string | null; ramModules: { code: string; gb: number }[]; ramSlotsOccupied: number; ramSlotsAvailable: number | null; storageOccupied: { code: string; port: string; gb: number }[] };
+  suggestion: { modelKey: string; data: Record<string, unknown>; verifiedAt: string; verifiedBy: string; fromUnit: string | null } | null; events: { at: string; by: string; reason: string | null; station: string | null }[] };
+export async function getHardwareProfile(input: { accessToken: unknown; unitId: string }) {
+  try { return rpc<HardwareProfile>(input.accessToken, "inventory.read", "erp_hardware_profile", { p_unit: uuid.parse(input.unitId) }); } catch (error) { return failure(error); }
+}
+export async function saveHardwareProfile(input: { accessToken: unknown; payload: Record<string, unknown>; key: string }) {
+  try { return rpc<{ version: number }>(input.accessToken, "inventory.manage", "erp_hardware_profile_save", { p_payload: z.record(z.unknown()).parse(input.payload), p_key: uuid.parse(input.key) }); } catch (error) { return failure(error); }
+}
+export async function adjustSaleCost(input: { accessToken: unknown; payload: { saleItemId: string; amount: string; reason: string; resolvesPending?: boolean }; key: string }) {
+  try {
+    const payload = z.object({ saleItemId: uuid, amount: z.string().regex(/^-?\d{1,9}$/).refine(v => Number(v) !== 0, "El ajuste no puede ser 0"), reason: z.string().trim().min(3).max(1000), resolvesPending: z.boolean().optional() }).parse(input.payload);
+    return rpc<{ id: string }>(input.accessToken, "profitability.manage", "erp_sale_cost_adjust", { p_payload: payload, p_key: uuid.parse(input.key) });
+  } catch (error) { return failure(error); }
 }
 export async function setImportEnabled(input: { accessToken: unknown; enabled: boolean }) {
   return rpc<null>(input.accessToken, "users.manage", "erp_fase2_settings_set", { p_import_enabled: z.boolean().parse(input.enabled) });

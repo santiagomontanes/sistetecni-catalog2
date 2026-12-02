@@ -31,9 +31,11 @@ export type ComponentItem = { id: string; code: string; kind: string; attrs: Rec
 
 export type Need = { kind: string; tech: string; form: string; gb: number | null; quantity: number; groupKey: string; compatibilityPending: boolean };
 export type PlanUnit = { planUnitId: string; unitId: string; code: string; targetId: string; target: string; status: string; stage: Stage; needs: Need[];
-  keep: { code: string; gb: number }[]; remove: { id: string; code: string; gb: number }[]; profile: Record<string, unknown>; reserved: { id: string; componentId: string; code: string; groupKey: string }[] };
+  keep: { code: string; gb: number }[]; remove: { id: string; code: string; gb: number }[]; profile: Record<string, unknown>; reserved: { id: string; componentId: string; code: string; groupKey: string }[];
+  blocked: { kind: string; code: string; detail: string }[]; hardware: Record<string, unknown> | null };
 export type Group = { groupKey: string; kind: string; tech: string; form: string; gb: string | null; required: number; compatibilityPending: boolean; reserved: number; available: number;
-  pendingPurchase: number; shortageNow: number; shortageProjected: number; unitCost: number | null; costSource: string; capital: number | null };
+  pendingPurchase: number; shortageNow: number; shortageProjected: number; unitCost: number | null; costSource: string; capital: number | null;
+  costDate: string | null; lastPurchase: { cost: number; date: string } | null; average: { cost: number; count: number; from: string; to: string } | null; suppliers: string[] };
 export type Target = { id: string; name: string; ram_total_gb: number | null; storage_gb: number | null; storage_type: string | null; storage_interface: string | null; battery_required: boolean;
   other_parts: string | null; product_id: string | null; quantity: number | null; assigned: number; completed: number; productStock: number; productTitle: string | null };
 export type PlanRequest = { id: string; number: string; status: string; budget: number | null; incomplete: boolean; requestedAt: string;
@@ -41,7 +43,7 @@ export type PlanRequest = { id: string; number: string; status: string; budget: 
 export type Capital = { initial: number | null; correctives: number; reservedPartsValue: number; approvedBudget: number; budget: number | null; financingRequested: number | null;
   contributed: number | null; ownCash: number | null; purchasesMade: number | null; paymentsMade: number | null };
 export type PlanSummary = { plan: { id: string; name: string; status: string; lot_id: string | null; version: number; notes: string | null }; targets: Target[]; units: PlanUnit[]; groups: Group[];
-  capitalIncomplete: boolean; capitalRequired: number | null; lotUnitsWithoutPlan: { unitId: string; code: string; profile: Record<string, unknown>; stage: Stage }[];
+  capitalIncomplete: boolean; capitalRequired: number | null; infeasible: { code: string; blocked: { code: string; detail: string }[] }[]; compatibilityPending: boolean; lotUnitsWithoutPlan: { unitId: string; code: string; profile: Record<string, unknown>; stage: Stage }[];
   requests: PlanRequest[]; capital: Capital | null; versions: { version: number; action: string; reason: string | null; at: string; by: string }[] };
 export type PlanList = { plans: { id: string; name: string; status: string; lotId: string | null; lot: string | null; units: number; completed: number; updatedAt: string }[];
   lots: { id: string; number: string; supplier: string | null; purchasedOn: string | null; units: number }[] };
