@@ -7,7 +7,7 @@ export const ramCapacityOptions = [2, 4, 8, 16, 32, 64] as const;
 export const ramGenerationOptions = ["DDR2", "DDR3", "DDR3L", "DDR4", "DDR5"] as const;
 export const ramFormatOptions = ["SO-DIMM", "DIMM"] as const;
 
-export const storageCapacityOptions = [120, 128, 240, 256, 480, 500, 512, 960, 1000, 2000] as const;
+export const storageCapacityOptions = [120, 128, 240, 256, 320, 480, 500, 512, 960, 1000, 2000] as const;
 export const storageTechnologyOptions = ["HDD", "SSD"] as const;
 export const storageInterfaceOptions = ["SATA", "NVMe", "IDE", "SAS"] as const;
 export const storageFormatOptions = ["2.5\"", "3.5\"", "M.2", "mSATA"] as const;
