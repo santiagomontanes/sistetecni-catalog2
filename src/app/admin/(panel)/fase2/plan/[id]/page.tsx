@@ -116,13 +116,13 @@ export default function PlanPage() {
           {fin && <><td><PriceCell g={g} disabled={busy || closed} onSave={(unitCost, source) => run("plan_price", { planId, groupKey: g.groupKey, unitCost, source }, "Precio guardado.")} /></td><td>{g.capital == null ? (g.shortageNow ? "pendiente de cotizar" : "—") : cop(g.capital)}</td></>}
           <td>{!closed && g.available > 0 && g.reserved < g.required && <button className={btn} disabled={busy} onClick={() => void autoReserve(g)}>Reservar disponibles</button>}</td>
         </tr>)}</tbody></table></div>
-      {fin && <p className="mt-2 text-sm">Capital adicional estimado: <strong>{cop(s.capitalRequired)}</strong>{s.capitalIncomplete ? " (incompleto)" : ""}. Las piezas que ya están en inventario no son dinero nuevo.</p>}
+      {fin && <p className="mt-2 text-sm">Capital adicional estimado: <strong>{s.capitalIncomplete ? (Number(s.capitalRequired) > 0 ? `${cop(s.capitalRequired)} + faltantes pendientes de cotizar` : "pendiente de cotizar") : cop(s.capitalRequired)}</strong>. Las piezas que ya están en inventario no son dinero nuevo.</p>}
       {!closed && s.groups.some(g => g.shortageNow > 0) && <button className={`${primary} mt-2`} disabled={busy} onClick={() => void run("request_create", { planId, lines: s.groups.filter(g => g.shortageNow > 0).map(g => ({ groupKey: g.groupKey, quantity: g.shortageNow, unitCost: g.unitCost ?? undefined, costSource: g.costSource })) }, "Solicitud de compra creada en borrador. No es una compra real todavía.")}>Crear solicitud de compra con los faltantes</button>}
     </section>
 
     <section className={card}><h2 className="font-semibold">Solicitudes de compra</h2>
       <ul className="mt-2 space-y-2">{s.requests.map(q => <li key={q.id} className="rounded-lg border border-border p-2 text-sm">
-        <div className="flex flex-wrap items-center gap-2"><strong>{q.number}</strong><span className="rounded bg-surface px-2 py-0.5 text-xs">{requestStatus[q.status] ?? q.status}</span>{fin && <span>Presupuesto {cop(q.budget)}{q.incomplete ? " (incompleto)" : ""}</span>}
+        <div className="flex flex-wrap items-center gap-2"><strong>{q.number}</strong><span className="rounded bg-surface px-2 py-0.5 text-xs">{requestStatus[q.status] ?? q.status}</span>{fin && <span>Presupuesto {q.incomplete ? (Number(q.budget) > 0 ? `${cop(q.budget)} + por cotizar` : "pendiente de cotizar") : cop(q.budget)}</span>}
           {q.status === "draft" && <button className={btn} disabled={busy} onClick={() => void run("request_submit", { requestId: q.id }, "Enviada a aprobación.")}>Enviar a aprobación</button>}
           {isAdmin && q.status === "pending_approval" && <button className={btn} disabled={busy} onClick={() => void run("request_status", { requestId: q.id, status: "approved" }, "Aprobada. Aprobar no crea inventario ni registra capital.")}>Aprobar</button>}
           {isAdmin && q.status === "approved" && <button className={btn} disabled={busy} onClick={() => void run("request_status", { requestId: q.id, status: "in_progress" }, "Compra en proceso.")}>Marcar compra en proceso</button>}
@@ -141,7 +141,8 @@ export default function PlanPage() {
         ["Compras realizadas", s.capital.purchasesMade], ["Pagos realizados", s.capital.paymentsMade], ["Financiación solicitada", s.capital.financingRequested],
         ["Capital pendiente", s.capitalRequired == null ? null : Math.max(Number(s.capitalRequired) - Number(s.capital.contributed ?? 0) - Number(s.capital.ownCash ?? 0), 0)],
         ["Costo proyectado del lote terminado", s.capital.initial == null ? null : Number(s.capital.initial) + Number(s.capital.correctives) + Number(s.capital.reservedPartsValue) + Number(s.capitalRequired ?? 0)]] as [string, number | null][]).map(([k, v]) =>
-        <div key={k} className="rounded border border-border p-2"><dt className="text-xs text-muted">{k}</dt><dd className="font-semibold">{cop(v)}</dd></div>)}</dl>
+        <div key={k} className="rounded border border-border p-2"><dt className="text-xs text-muted">{k}</dt><dd className="font-semibold">{s.capitalIncomplete && ["Capital adicional requerido", "Capital pendiente", "Costo proyectado del lote terminado"].includes(k)
+          ? (Number(v) > 0 ? `${cop(v)} + por cotizar` : "Pendiente de cotizar") : cop(v)}</dd></div>)}</dl>
       <p className="mt-1 text-xs text-muted">Seguimiento operativo: no crea asientos contables. El costo proyectado es una estimación{s.capitalIncomplete ? " incompleta (faltan cotizaciones)" : ""}; no es un resultado real.</p>
       {isAdmin && <form className="mt-2 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); const fd = new FormData(e.currentTarget); void run("capital_entry", { lotId: s.plan.lot_id ?? undefined, planId, kind: fd.get("kind"), amount: fd.get("amount"), note: fd.get("note") || undefined }, "Movimiento de capital registrado."); }}>
         <select name="kind" aria-label="Tipo de movimiento de capital" className={field}>{Object.entries(capitalKinds).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>

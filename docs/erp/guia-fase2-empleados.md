@@ -1,0 +1,40 @@
+# Guía rápida · FASE 2 (diagnóstico) para empleados
+
+**Antes de empezar:** vincule el celular con el computador de su estación (Taller → «Celular y estación»). Así cada acción queda con su estación.
+
+## 1. Tomar un equipo
+1. En Fase 2 → Panel verá los equipos pendientes y dónde están.
+2. Escanee el QR del equipo (celular, lector USB o escribiendo el número). Se abre su ficha con todo lo de la recepción.
+3. Si arriba aparece una **alerta roja**, el equipo tiene averías activas: léalas primero.
+4. Abra la pestaña **2 · Diagnóstico** y pulse **Iniciar diagnóstico**. Si otro compañero lo tiene abierto, no lo tome sin hablar con él; si hace falta, use «Tomar diagnóstico» con el motivo.
+
+## 2. Herramientas de prueba
+- Para ponerle al equipo una RAM o un SSD de pruebas: en «Herramientas de prueba y piezas propias», elija la herramienta y pulse **Instalar herramienta**.
+- Para sacar el disco propio y probar con uno de pruebas: use **Retirar temporalmente** e indique **dónde queda guardado** el disco. No se borra ni se formatea nada.
+- **Al terminar:** devuelva cada herramienta (o márquela defectuosa) y **reinstale** las piezas propias. El sistema no deja cerrar si queda algo puesto.
+- La RAM soldada no se retira.
+
+## 3. Pruebas
+1. Marque primero si **enciende**.
+2. Toque el resultado de cada prueba: **Aprobada**, **Falla**, **No se pudo comprobar** o **Pendiente**. Se guarda solo.
+3. **No aplica** es para lo que el equipo no trae de fábrica (por ejemplo, sin lector de tarjetas) y pide una justificación corta. Si falta algo que **debería** estar (batería, teclado), no marque «No aplica»: repórtelo como avería.
+4. Si quiere anotar un valor (GB detectados, temperatura, % de salud), abra «Valor medido, método u observación».
+5. Las fotos son opcionales.
+
+## 4. Averías
+Toda falla se reporta por separado; no hace falta saber la causa.
+- **Sé solucionarla:** registre la causa, qué hizo, los minutos y el gasto (si hubo). Luego **repita la prueba** y pulse **Verificada: funciona**. Si sigue fallando, pulse **Sigue fallando**.
+- Si necesitó un repuesto del inventario, instálelo en la pestaña **Reparación** (escaneando la pieza): así se descuenta y su costo pasa al equipo una sola vez.
+- **No puedo solucionarla:** use «dejar para el encargado», escriba el motivo y lo que comprobó, y lleve el equipo a la ubicación de **Bodega** o de correctivos (Traslado). Luego siga con otro equipo.
+
+## 5. Cerrar el diagnóstico
+- **Aprobar diagnóstico**: el equipo debe encender, tener las pruebas obligatorias aprobadas, ninguna avería bloqueante y nada de pruebas puesto.
+- **Dejar pendiente de correctivo**: cuando no se pudo arreglar.
+
+## 6. Instalar la configuración definitiva
+Cuando el encargado tenga el plan:
+1. Retire o instale las piezas en **Reparación** o en **Componentes**, escaneando la pieza reservada.
+2. Haga una **Verificación final**: un diagnóstico corto que prueba encendido, arranque, RAM, disco y estabilidad.
+3. Pulse **Finalizar FASE 2** y elija la ubicación de destino («Listos para alistamiento»).
+
+Esto **no** publica el equipo ni lo deja a la venta.
