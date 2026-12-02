@@ -151,3 +151,16 @@ Anotar ✔ o ✘, con una foto de la pantalla si algo falla.
 - **Proveedor sugerido**: se muestran los proveedores anteriores de piezas comparables; no se propone uno automáticamente.
 - **Inventario valorizado** (informe operativo): sigue con el valor de adquisición.
 - **Requieren intervención humana**: las pruebas físicas F2‑H1 a H6, la autorización de despliegue y cambiar la contraseña de la base de producción.
+
+## 7. Registro del despliegue a PRODUCCIÓN (2026-12-02, autorizado por el propietario)
+
+| Paso | Resultado |
+|---|---|
+| Respaldo | `~/respaldos-fase2/prod-antes-fase2-20261202-171832.dump` (pg_dump 17; public, storage, auth, supabase_migrations; 110 tablas con datos; `pg_restore --list` correcto) |
+| Ensayo | Respaldo restaurado en una base local desechable. Las 3 migraciones aplicaron sin errores; 0 de 72 tablas previas cambiaron; 25 tablas nuevas, solo con el catálogo de pruebas (40) y el ajuste. Ninguna venta anterior recibió costo congelado. Ninguna función nueva para `anon`; todas las tablas con RLS. Copia borrada después. |
+| Aplicación | 3 migraciones en orden por el pooler IPv4, cada una en su transacción, registradas en `supabase_migrations.schema_migrations`: 86 en total, última `20261211010000` |
+| Verificación | 44 unidades y 48 ventas (sin cambios); costos congelados de ventas previas = 0; importación desactivada; taller activo; 0 funciones nuevas para `anon`; 0 tablas sin RLS |
+| Código | `main` → `585b33f`; Vercel Production **Ready** en `https://sistetecni.com` |
+| Humo | /, /catalog, /admin/login, /admin/taller, /admin/fase2, /admin/rentabilidad → 200; API de fotos sin sesión → 403 |
+
+Pruebas físicas F2‑H1 a H6: pendientes. El propietario decidió desplegar antes de hacerlas; se harán sobre producción.
