@@ -143,3 +143,55 @@ test("estación en el historial, restricción de ubicación y despiece 200.000 =
   expect([after.historicCop, after.transferredOutCop, after.residualCop]).toEqual(["200000", "100000", "100000"]);
   expect((await rest(`product_units?id=eq.${pc}&select=acquisition_cost_cop`))[0].acquisition_cost_cop).toBe(200000);
 });
+
+test("RAM soldada: solo capacidad y observación opcional; queda instalada sin datos de despiece", async ({ page }) => {
+  const location = await command("location", { code: `AJ-S-${run}`, name: `Soldada ${run}` });
+  const [qr] = (await command("qr_batch", { count: 1 })).labels.map((l: { code: string }) => l.code);
+  await login(page); await page.goto(`${appUrl}/admin/taller?qr=${qr}`);
+  const form = page.locator("form").filter({ has: page.getByRole("heading", { name: `Recepción · ${qr}` }) });
+  await expect(form).toBeVisible({ timeout: 20000 });
+  await form.getByRole("button", { name: "Agregar RAM", exact: true }).click();
+  const row = form.locator("div.space-y-2.rounded-lg").filter({ hasText: /^RAM #/ });
+  await row.getByLabel("Instalación").selectOption("soldered");
+  for (const hidden of ["Generación RAM", "Velocidad RAM", "Formato", "Estado de la pieza"]) await expect(row.getByLabel(hidden, { exact: true })).toHaveCount(0);
+  for (const field of ["Marca", "Referencia", "Serial"]) await expect(row.getByRole("checkbox", { name: `Anotar ${field.toLowerCase()}`, exact: true })).toHaveCount(0);
+  await expect(row.getByRole("radio", { name: "Retirar" })).toHaveCount(0);
+  await row.getByLabel("Capacidad GB", { exact: true }).selectOption("8");
+  await row.getByLabel("Observación de la RAM soldada").fill("Soldada a la placa");
+  await form.getByLabel("Costo pendiente (aún no se conoce)").check();
+  await form.getByLabel(/^Ubicación física/).selectOption(location.id);
+  await form.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
+  await expect(page).toHaveURL(/unit=/, { timeout: 30000 });
+  const unit = new URL(page.url()).searchParams.get("unit");
+  const ram = (await rest(`product_units?installed_in_unit_id=eq.${unit}&select=component_attributes,component_condition`))[0];
+  expect(ram.component_attributes).toMatchObject({ capacityGb: 8, installation: "soldered", notes: "Soldada a la placa" });
+  expect(ram.component_attributes.brand).toBeUndefined(); expect(ram.component_attributes.generation).toBeUndefined();
+  await expect(page.getByText("RAM actual: 8 GB", { exact: true })).toBeVisible();
+});
+
+test("marca, referencia y serial se marcan por separado: solo se guarda el dato elegido", async ({ page }) => {
+  const location = await command("location", { code: `AJ-O-${run}`, name: `Opcionales ${run}` });
+  const [qr] = (await command("qr_batch", { count: 1 })).labels.map((l: { code: string }) => l.code);
+  await login(page); await page.goto(`${appUrl}/admin/taller?qr=${qr}`);
+  const form = page.locator("form").filter({ has: page.getByRole("heading", { name: `Recepción · ${qr}` }) });
+  await expect(form).toBeVisible({ timeout: 20000 });
+  await form.getByRole("button", { name: "Agregar RAM", exact: true }).click();
+  const row = form.locator("div.space-y-2.rounded-lg").filter({ hasText: /^RAM #/ });
+  for (const f of ["Marca", "Referencia", "Serial"]) await expect(row.getByLabel(`${f} de la pieza`)).toHaveCount(0);
+  await row.getByRole("checkbox", { name: "Anotar serial", exact: true }).check();
+  await expect(row.getByLabel("Serial de la pieza")).toBeVisible();
+  await expect(row.getByLabel("Marca de la pieza")).toHaveCount(0);
+  await row.getByLabel("Serial de la pieza").fill(`SN-RAM-${run}`);
+  await row.getByRole("checkbox", { name: "Anotar marca", exact: true }).check();
+  await row.getByLabel("Marca de la pieza").fill("Kingston");
+  await row.getByRole("checkbox", { name: "Anotar marca", exact: true }).uncheck();
+  await expect(row.getByLabel("Marca de la pieza")).toHaveCount(0);
+  await row.getByLabel("Capacidad GB", { exact: true }).selectOption("4");
+  await form.getByLabel("Costo pendiente (aún no se conoce)").check();
+  await form.getByLabel(/^Ubicación física/).selectOption(location.id);
+  await form.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
+  await expect(page).toHaveURL(/unit=/, { timeout: 30000 });
+  const unit = new URL(page.url()).searchParams.get("unit");
+  const attrs = (await rest(`product_units?installed_in_unit_id=eq.${unit}&select=component_attributes`))[0].component_attributes;
+  expect(attrs.serial).toBe(`SN-RAM-${run}`); expect(attrs.brand).toBeUndefined(); expect(attrs.reference).toBeUndefined();
+});
