@@ -171,3 +171,15 @@ Pruebas físicas F2‑H1 a H6: pendientes. El propietario decidió desplegar ant
 - La FASE 2 queda dentro de Taller → paso 2 · Diagnóstico. El menú tiene una sola entrada, «Taller», y las direcciones `/admin/fase2` y `/admin/fase2/plan/[id]` redirigen (307) a `/admin/taller?paso=2` y `/admin/taller/plan/[id]`.
 - Pruebas: E2E completo con 41 aprobadas, 1 falla de Asistencia y 2 sin correr por depender de ella; Asistencia repetida sola, 4/4. tsc y lint sin errores.
 - Humo en producción: /, /catalog, /admin/login, /admin/taller, /admin/taller?paso=2 y /admin/rentabilidad → 200; /admin/fase2 → redirección al Taller.
+
+### 7.2 Resumen técnico en el panel de diagnóstico (2026-12-26)
+
+- Migración `20261226010000_fase2_resumen_equipos.sql`: solo reemplaza `erp_fase2_dashboard`, que ahora agrega `profile` a cada equipo pendiente. No cambia tablas ni datos.
+- Respaldo previo: `~/respaldos-fase2/prod-antes-resumen-20261226-163212.dump`. Se verificó que lista su contenido sin error.
+- Ensayo en una copia restaurada: la migración se aplicó y la función devolvió el resumen real; `anon` no puede ejecutarla.
+- Producción:
+  - migración aplicada y registrada: 87 en total, la última es 20261226010000;
+  - 52 equipos y 48 ventas, sin cambios;
+  - código `5f3b6fe` publicado por Vercel;
+  - humo: /, /catalog, /admin/login, /admin/taller, /admin/taller?paso=2 y /admin/rentabilidad → 200.
+- Pruebas: SQL 95/95 y E2E de Taller y Fase 2 18/18.
