@@ -164,3 +164,10 @@ Anotar ✔ o ✘, con una foto de la pantalla si algo falla.
 | Humo | /, /catalog, /admin/login, /admin/taller, /admin/fase2, /admin/rentabilidad → 200; API de fotos sin sesión → 403 |
 
 Pruebas físicas F2‑H1 a H6: pendientes. El propietario decidió desplegar antes de hacerlas; se harán sobre producción.
+
+### 7.1 Unificación del Taller (2026-12-26)
+
+- Commit `91ae658` en `main`, publicado por Vercel. Sin migraciones ni cambios de datos.
+- La FASE 2 queda dentro de Taller → paso 2 · Diagnóstico. El menú tiene una sola entrada, «Taller», y las direcciones `/admin/fase2` y `/admin/fase2/plan/[id]` redirigen (307) a `/admin/taller?paso=2` y `/admin/taller/plan/[id]`.
+- Pruebas: E2E completo con 41 aprobadas, 1 falla de Asistencia y 2 sin correr por depender de ella; Asistencia repetida sola, 4/4. tsc y lint sin errores.
+- Humo en producción: /, /catalog, /admin/login, /admin/taller, /admin/taller?paso=2 y /admin/rentabilidad → 200; /admin/fase2 → redirección al Taller.
