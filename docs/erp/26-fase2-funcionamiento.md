@@ -15,8 +15,9 @@
   - `erp_unit_cost_view` (solo con `profitability.view`).
 - **Interfaz**:
   - ficha del Taller, pestaña «Fase 2 · Diagnóstico»: diagnóstico, herramientas, averías, costo y cierre. La alerta de averías aparece arriba de la ficha en todas las pestañas;
-  - `/admin/fase2`: panel, buscador, planes, herramientas y ajustes;
-  - `/admin/fase2/plan/[id]`: plan por lote o individual.
+  - Todo vive en un solo sistema, **Taller** (`/admin/taller`), con los pasos 1 Recepción, 2 Diagnóstico, 3 Reparación y 4 Diseño y acabado. En el paso 2, sin ficha abierta, están el panel, el buscador, los planes y compras, las herramientas y los ajustes (`/admin/taller?paso=2&vista=panel|buscar|planes|herramientas|ajustes`);
+  - `/admin/taller/plan/[id]`: plan por lote o individual;
+  - las direcciones antiguas `/admin/fase2` y `/admin/fase2/plan/[id]` redirigen a las nuevas (unificación del 2026-12-26).
 - **Reutilizado sin duplicar**:
   - `product_units` (equipos, piezas y herramientas), QR STU/STUM/STUD, `UBI:`;
   - `workshop_events` (historial `fase2.*`);
@@ -75,7 +76,7 @@ Las transiciones las valida la base: no se salta una comprobación cambiando un 
    - las herramientas devueltas.
 7. **Dejar pendiente de correctivo** exige al menos una avería. El equipo se ubica en Bodega o en correctivos (movimiento normal del Taller) y se sigue con otro.
 
-El catálogo de pruebas lo administra el administrador (Fase 2 → Ajustes): se pueden agregar pruebas, desactivarlas, marcarlas obligatorias o limitarlas a portátil o escritorio.
+El catálogo de pruebas lo administra el administrador (Taller → 2 · Diagnóstico → Ajustes): se pueden agregar pruebas, desactivarlas, marcarlas obligatorias o limitarlas a portátil o escritorio.
 
 ## 5. Averías y correctivos
 
@@ -88,7 +89,7 @@ El catálogo de pruebas lo administra el administrador (Fase 2 → Ajustes): se 
 
 ## 6. Buscador general
 
-Está en `/admin/fase2` → Buscar.
+Está en Taller → 2 · Diagnóstico → Buscar equipos y piezas.
 
 - **Equipos**: filtros combinables por código, serial, modelo, marca, procesador, generación, RAM (GB y tecnología), disco (GB y tipo), batería, lote, producto, ubicación (incluye sububicaciones), fase, estado comercial, averías activas, texto de falla y trabajos pendientes.
   - Cada resultado muestra la **configuración permanente** (nunca la temporal), la etapa y si está disponible para venta o en procesamiento.
@@ -96,7 +97,7 @@ Está en `/admin/fase2` → Buscar.
 
 ## 7. Planificación por lote (administrador o supervisor)
 
-1. Fase 2 → Planificación → **Nuevo plan**, con el lote o sin lote (individual).
+1. Taller → 2 · Diagnóstico → Planificación y compras → **Nuevo plan**, con el lote o sin lote (individual).
 2. Se agregan **configuraciones objetivo**:
    - RAM total, disco (GB, SSD/HDD, interfaz SATA / M.2 SATA / NVMe), batería, otros componentes y cantidad;
    - producto comercial opcional, del que se muestran las unidades listas para vender.

@@ -95,7 +95,7 @@ Copiar el `.dump` fuera del computador (disco externo o nube privada).
 - `erp_fase2_settings.import_enabled=false`.
 - Rentabilidad: las ventas anteriores aparecen como «método anterior», con las mismas cifras que antes del despliegue (comparar 3 ventas).
 - Configurar:
-  - propósitos de las ubicaciones (Fase 2 → Ajustes);
+  - propósitos de las ubicaciones (Taller → 2 · Diagnóstico → Ajustes);
   - las 5 herramientas de prueba con sus etiquetas STUM/STUD.
 
 ### 3.5 Recuperación ante fallos
@@ -118,7 +118,7 @@ npm run pilot:build && npm run pilot:start           # https://IP-DEL-COMPUTADOR
 ```
 Preparación, una vez, como administrador:
 1. Activar el Taller.
-2. Fase 2 → Ajustes:
+2. Taller → 2 · Diagnóstico → Ajustes:
    - marcar una ubicación «Pendientes de FASE 2», una «Bodega», una «Listos para alistamiento» y una «Herramientas de prueba»;
    - Herramientas → registrar las 5 herramientas reales (2 SSD SATA, 1 NVMe, 2 RAM) con etiquetas STUM/STUD impresas.
 3. Recibir en la FASE 1 al menos 3 equipos reales de un mismo lote, uno de ellos que no encienda.

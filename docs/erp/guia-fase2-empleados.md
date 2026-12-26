@@ -3,10 +3,10 @@
 **Antes de empezar:** vincule el celular con el computador de su estación (Taller → «Celular y estación»). Así cada acción queda con su estación.
 
 ## 1. Tomar un equipo
-1. En Fase 2 → Panel verá los equipos pendientes y dónde están.
-2. Escanee el QR del equipo (celular, lector USB o escribiendo el número). Se abre su ficha con todo lo de la recepción.
+1. Entre a **Taller** y elija el paso **2 · Diagnóstico**. Sin ningún equipo abierto verá el Panel con los equipos pendientes y dónde están.
+2. Escanee el QR del equipo (celular, lector USB o escribiendo el número). Se abre su ficha con todo lo de la recepción. Para volver al panel, pulse **Cerrar ficha**.
 3. Si arriba aparece una **alerta roja**, el equipo tiene averías activas: léalas primero.
-4. Abra la pestaña **2 · Diagnóstico** y pulse **Iniciar diagnóstico**. Si otro compañero lo tiene abierto, no lo tome sin hablar con él; si hace falta, use «Tomar diagnóstico» con el motivo.
+4. En la ficha, con el paso **2 · Diagnóstico**, pulse **Iniciar diagnóstico**. Si otro compañero lo tiene abierto, no lo tome sin hablar con él; si hace falta, use «Tomar diagnóstico» con el motivo.
 
 ## 1b. Ficha técnica (opcional, pero ayuda mucho)
 - En «Ficha técnica: ranuras de RAM y conexiones», anote lo que **vea**: cuántas ranuras de RAM extraíbles hay, si la RAM es soldada, y qué conexiones de disco tiene (SATA 2,5", M.2 solo SATA, M.2 NVMe…).

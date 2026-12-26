@@ -45,7 +45,7 @@ Los resultados manuales, importados y (en el futuro) automatizados viven en la m
 
 - Opción recomendada: el programa genera el JSON y el técnico lo sube desde la ficha del equipo. Falta construir el botón «Subir informe», que llama a `import_preview` y `import_decide`.
 - Opción posterior: un servicio con token propio, que se autentica como un usuario técnico y llama a las mismas funciones. **No** debe usar la clave de servicio de Supabase.
-- Para activar: Fase 2 → Ajustes → «Importación de informes» → Activar. Solo el administrador.
+- Para activar: Taller → 2 · Diagnóstico → Ajustes → «Importación de informes» → Activar. Solo el administrador.
 
 ## 5. Pruebas existentes
 

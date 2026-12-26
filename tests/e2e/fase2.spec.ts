@@ -88,18 +88,22 @@ test("diagnóstico en el Taller: herramienta de prueba, avería con alerta y cor
   await page.getByRole("tab", { name: "Buscar equipos y piezas" }).click();
   await page.getByRole("button", { name: "Piezas del inventario" }).click();
   await page.getByLabel("Código o característica").fill(toolCode);
-  await page.getByRole("button", { name: "Buscar" }).click();
+  await page.locator("form").filter({ has: page.getByLabel("Código o característica") }).getByRole("button", { name: "Buscar" }).click();
   await expect(page.getByText("0 pieza(s) · sin herramientas de prueba")).toBeVisible();
   await page.getByRole("button", { name: "Computadores" }).click();
   await page.getByLabel("Código STU, serial o modelo").fill(pcCode);
-  await page.getByRole("button", { name: "Buscar" }).click();
+  await page.locator("form").filter({ has: page.getByLabel("Código STU, serial o modelo") }).getByRole("button", { name: "Buscar" }).click();
   const row = page.getByRole("row").filter({ hasText: pcCode });
   await expect(row).toContainText("RAM 4 GB DDR4"); await expect(row).toContainText("Diagnóstico en proceso");
 });
 
 test("plan por lote: objetivo, equipos, faltantes por RAM soldada y solicitud de compra", async ({ page }) => {
   await login(page);
+  // Un solo sistema: la dirección antigua lleva al Taller, paso 2, y el menú ya no tiene «Fase 2» aparte.
   await page.goto(`${appUrl}/admin/fase2`);
+  await expect(page).toHaveURL(/\/admin\/taller\?paso=2/);
+  await expect(page.getByRole("tab", { name: /Diagnóstico/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("link", { name: /Fase 2/ })).toHaveCount(0);
   await page.getByRole("tab", { name: "Planificación y compras" }).click();
   await page.getByPlaceholder("Nombre (ej.: Lote 12 · diciembre)").fill(`Plan ${run}`);
   const lotOption = await page.getByLabel("Lote del plan").locator("option", { hasText: lot.lotNumber }).getAttribute("value");
