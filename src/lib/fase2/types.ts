@@ -48,7 +48,7 @@ export type PlanSummary = { plan: { id: string; name: string; status: string; lo
 export type PlanList = { plans: { id: string; name: string; status: string; lotId: string | null; lot: string | null; units: number; completed: number; updatedAt: string }[];
   lots: { id: string; number: string; supplier: string | null; purchasedOn: string | null; units: number }[] };
 export type Dashboard = { stages: Partial<Record<Stage, number>>; pendingInConfiguredLocations: number;
-  pendingList: { id: string; code: string; stage: Stage; location: string | null; alerts: Alerts }[]; notPowering: number; openFaults: number; correctivesDone: number;
+  pendingList: { id: string; code: string; stage: Stage; location: string | null; alerts: Alerts; profile?: UnitSpecs | null }[]; notPowering: number; openFaults: number; correctivesDone: number;
   toolsTotal: number; toolsInstalled: number; toolsOverdue: number; toolsDefective: number; plansOpen: number; requests: Record<string, number>; capitalPendingApproval: number | null;
   lots: { id: string; number: string; units: number; completed: number }[] };
 export type UpdatedCost = { historic: number | null; transferredOut: number; installedParts: number; directCosts: number; updated: number | null; provisional: boolean; pending: Record<string, unknown> };
@@ -79,3 +79,15 @@ export function groupName(key: string): string {
   return key;
 }
 export const cop = (v: number | string | null | undefined) => (v == null ? "—" : `$${Number(v).toLocaleString("es-CO")}`);
+
+// Resumen técnico corto de un equipo (marca y modelo, procesador, RAM y disco) para listas.
+export type UnitSpecs = Pick<LocatorItem, "brand" | "model" | "cpu" | "ramGb" | "ramTech" | "storage">;
+export function specParts(p: Partial<UnitSpecs> | null | undefined) {
+  if (!p) return { name: "", cpu: "", ram: "", disk: "" };
+  const name = [p.brand, p.model].filter(Boolean).join(" ");
+  const c = p.cpu;
+  const cpu = c ? [c.manufacturer, c.family, c.model, c.generation ? `${c.generation}.ª gen` : ""].filter(Boolean).join(" ") : "";
+  const ram = Number(p.ramGb) > 0 ? `RAM ${Number(p.ramGb)} GB${p.ramTech ? ` ${p.ramTech}` : ""}` : "Sin RAM";
+  const disk = (p.storage ?? []).map(d => [String(d.type ?? "").toUpperCase(), d.interface && d.interface !== d.type ? String(d.interface).toUpperCase() : "", `${Number(d.gb)} GB`].filter(Boolean).join(" ")).join(" + ") || "Sin disco";
+  return { name, cpu, ram, disk };
+}

@@ -232,6 +232,11 @@ test("FASE 2 · planificación, compras, instalación y cierre", async t => {
       const d = await one(T, "select erp_fase2_dashboard($1::jsonb) r", [JSON.stringify({ lotId: lot.id })]);
       assert.equal(d.stages.completed, 1); assert.ok(d.toolsTotal >= 1); assert.equal(d.capitalPendingApproval, null, "sin costos para el técnico");
       assert.equal(d.lots.find(l => l.id === lot.id).completed, 1);
+      // Resumen técnico junto a cada equipo pendiente (marca, CPU, RAM y discos).
+      assert.ok(d.pendingList.length >= 1, "hay equipos pendientes en el lote");
+      for (const u of d.pendingList) {
+        assert.ok(u.profile && "brand" in u.profile && "cpu" in u.profile && "ramGb" in u.profile && Array.isArray(u.profile.storage), `resumen de ${u.code}`);
+      }
     });
   } finally { await a.end(); await T.end(); await S.end(); await db.end(); }
 });

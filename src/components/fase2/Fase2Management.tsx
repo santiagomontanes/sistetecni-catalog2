@@ -8,7 +8,7 @@ import { callAdminAction } from "@/lib/callAdminAction";
 import { fase2Command, getDashboard, getPlans, listTools, locateComponents, locateUnits, planCommand, setImportEnabled } from "@/app/admin/fase2/actions";
 import { readWorkshop, commandWorkshop } from "@/app/admin/taller/actions";
 import { getErpProfile } from "@/supabase/auth";
-import { cop, locationPurposeLabels, stageLabels, type ComponentItem, type Dashboard, type LocatorItem, type PlanList, type Stage, type Tool } from "@/lib/fase2/types";
+import { cop, locationPurposeLabels, specParts, stageLabels, type ComponentItem, type Dashboard, type LocatorItem, type PlanList, type Stage, type Tool } from "@/lib/fase2/types";
 import type { WorkshopLocation } from "@/lib/workshop/types";
 import { locationPath } from "@/lib/workshop/locations";
 
@@ -90,10 +90,12 @@ function DashboardView({ locations }: { locations: WorkshopLocation[] }) {
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{kpis.map(([k, v]) => <div key={k} className="rounded-lg border border-border bg-white p-3"><dt className="text-xs text-muted">{k}</dt><dd className="text-xl font-semibold">{v}</dd></div>)}</dl>
     <section className={card}><h2 className="font-semibold">Equipos en FASE 2 ({d.pendingList.length})</h2>
       {d.pendingInConfiguredLocations > 0 && <p className="text-sm text-muted">{d.pendingInConfiguredLocations} esperan en ubicaciones configuradas como «pendientes de FASE 2».</p>}
-      <ul className="mt-2 divide-y divide-border">{d.pendingList.map(u => <li key={u.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-        <UnitLink className="font-medium underline" id={u.id}>{u.code}</UnitLink><span className="rounded bg-surface px-2 py-0.5 text-xs">{stageLabels[u.stage]}</span>
+      <ul className="mt-2 divide-y divide-border">{d.pendingList.map(u => { const sp = specParts(u.profile); return <li key={u.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm">
+        <UnitLink className="font-medium underline" id={u.id}>{u.code}</UnitLink>
+        {u.profile && <span className="text-slate-800">{[sp.name || "Marca sin registrar", sp.cpu || "CPU sin identificar", sp.ram, sp.disk].join(" · ")}</span>}
+        <span className="rounded bg-surface px-2 py-0.5 text-xs">{stageLabels[u.stage]}</span>
         <span className="text-muted">{u.location ?? "Sin ubicación"}</span>{u.alerts.openFaults > 0 && <span className="text-xs font-medium text-red-700">⚠ {u.alerts.openFaults} avería(s)</span>}
-        {u.alerts.toolsInstalled > 0 && <span className="text-xs text-amber-800">herramienta instalada</span>}</li>)}</ul></section>
+        {u.alerts.toolsInstalled > 0 && <span className="text-xs text-amber-800">herramienta instalada</span>}</li>; })}</ul></section>
     <section className={card}><h2 className="font-semibold">Lotes en procesamiento</h2><ul className="mt-2 text-sm">{d.lots.map(l => <li key={l.id}>{l.number}: {l.completed}/{l.units} completaron la FASE 2</li>)}</ul></section>
   </div>;
 }

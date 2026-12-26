@@ -104,6 +104,10 @@ test("plan por lote: objetivo, equipos, faltantes por RAM soldada y solicitud de
   await expect(page).toHaveURL(/\/admin\/taller\?paso=2/);
   await expect(page.getByRole("tab", { name: /Diagnóstico/ })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("link", { name: /Fase 2/ })).toHaveCount(0);
+  // Panel: cada equipo pendiente muestra su resumen (marca, CPU, RAM y disco) junto al código.
+  const pending = page.locator("section").filter({ has: page.getByRole("heading", { name: /^Equipos en FASE 2/ }) });
+  await expect(pending.getByRole("listitem").first()).toContainText(/RAM \d+ GB|Sin RAM/);
+  await page.screenshot({ path: "test-results/taller-panel-resumen.png", fullPage: true });
   await page.getByRole("tab", { name: "Planificación y compras" }).click();
   await page.getByPlaceholder("Nombre (ej.: Lote 12 · diciembre)").fill(`Plan ${run}`);
   const lotOption = await page.getByLabel("Lote del plan").locator("option", { hasText: lot.lotNumber }).getAttribute("value");
