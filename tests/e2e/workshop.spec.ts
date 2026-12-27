@@ -307,6 +307,8 @@ test("Fase 2: copiar CPU y pantalla de un equipo igual y aplicarla a otros STU",
   await page.getByLabel("Copiar de otro equipo", { exact: true }).selectOption({ label: `${a.unitCode} · ${cpu}` });
   await expect(page.getByPlaceholder("CPU")).toHaveValue(cpu);
   await expect(page.getByLabel("Pantalla final", { exact: true })).toHaveValue('14" LED');
+  // Cada tamaño ofrece también su variante FHD.
+  for (const fhd of ['11.5" LED FHD', '14" LED Slim FHD', '15.6" Small FHD', '17" LED FHD']) await expect(page.getByLabel("Pantalla final", { exact: true }).getByRole("option", { name: fhd, exact: true })).toHaveCount(1);
   await page.getByPlaceholder("Motivo del cambio", { exact: true }).fill("Mismo modelo que el equipo base");
   await page.getByPlaceholder("STU-000127, STU-000128, STU-000129").fill(c.unitCode);
   page.once("dialog", d => d.accept());
