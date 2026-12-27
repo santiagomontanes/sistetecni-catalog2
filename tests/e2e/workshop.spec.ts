@@ -299,14 +299,15 @@ test("Fase 2: copiar CPU y pantalla de un equipo igual y aplicarla a otros STU",
   const [a, b, c] = await Promise.all(batch.labels.map((l: { code: string }) => command("receive", { qrCode: l.code, locationId: location.id, condition: "good", snapshot })));
   const cpu = `CPU E2E ${randomUUID().slice(0, 5)}`;
   const base = await json("/rest/v1/rpc/erp_workshop_read", "POST", { p_unit_id: a.unitId }, token);
-  await command("configuration", { unitId: a.unitId, version: base.unit.row_version, configuration: { cpu, screen: '14" LED' }, reason: "Base para copiar E2E" });
+  await command("configuration", { unitId: a.unitId, version: base.unit.row_version, configuration: { cpu, screen: '14" LED FHD táctil' }, reason: "Base para copiar E2E" });
   await login(page);
   await page.goto(`${appUrl}/admin/taller?unit=${b.unitId}`);
   await page.getByRole("tab", { name: /Diagnóstico/ }).click();
   await page.getByText("Datos comerciales del equipo: CPU y pantalla", { exact: true }).click();
   await page.getByLabel("Copiar de otro equipo", { exact: true }).selectOption({ label: `${a.unitCode} · ${cpu}` });
   await expect(page.getByPlaceholder("CPU")).toHaveValue(cpu);
-  await expect(page.getByLabel("Pantalla final", { exact: true })).toHaveValue('14" LED');
+  await expect(page.getByLabel("Pantalla final", { exact: true })).toHaveValue('14" LED FHD');
+  await expect(page.getByLabel("Pantalla táctil")).toBeChecked();
   // Cada tamaño ofrece también su variante FHD.
   for (const fhd of ['11.5" LED FHD', '14" LED Slim FHD', '15.6" Small FHD', '17" LED FHD']) await expect(page.getByLabel("Pantalla final", { exact: true }).getByRole("option", { name: fhd, exact: true })).toHaveCount(1);
   await page.getByPlaceholder("Motivo del cambio", { exact: true }).fill("Mismo modelo que el equipo base");
@@ -320,7 +321,8 @@ test("Fase 2: copiar CPU y pantalla de un equipo igual y aplicarla a otros STU",
     const sc = await json("/rest/v1/rpc/erp_workshop_read", "POST", { p_unit_id: c.unitId }, token);
     expect(sb.unit.spec_overrides.cpu).toBe(cpu);
     expect(sc.unit.spec_overrides.cpu).toBe(cpu);
-    expect(sc.unit.spec_overrides.screen).toBe('14" LED');
+    expect(sb.unit.spec_overrides.screen).toBe('14" LED FHD táctil');
+    expect(sc.unit.spec_overrides.screen).toBe('14" LED FHD táctil');
   }).toPass({ timeout: 20000 });
 });
 
