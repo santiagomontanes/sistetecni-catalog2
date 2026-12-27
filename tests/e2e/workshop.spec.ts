@@ -215,6 +215,30 @@ test("el administrador corrige una recepción mal hecha con motivo y queda el hi
   expect(event.before_data.acquisition_cost_cop).toBe(100000);
 });
 
+test("costo pendiente: escribir el costo quita la marca sola, acepta puntos y avisa el resultado", async ({ page }) => {
+  test.setTimeout(90000);
+  const location = await command("location", { code: `E2E-${randomUUID().slice(0, 7).toUpperCase()}`, name: "Banco costo pendiente E2E" });
+  const batch = await command("qr_batch", { count: 1 });
+  const received = await command("receive", { qrCode: batch.labels[0].code, locationId: location.id, condition: "good", costPending: true, snapshot: { physical: "unknown", screenType: "unknown", powersOn: "unchecked", video: "unchecked", chargerReceived: "unchecked", brand: "MarcaPendiente", components: [{ kind: "ram", capacityGb: 4 }] } });
+  await login(page);
+  await page.goto(`${appUrl}/admin/taller?unit=${received.unitId}`);
+  page.on("dialog", dialog => dialog.accept());
+  await page.getByText("Evidencia original y correcciones de recepción").click();
+  await page.getByText("Corregir datos de la recepción (solo administrador)").click();
+  const form = page.locator("form").filter({ has: page.getByRole("button", { name: "Guardar corrección", exact: true }) });
+  const pending = form.getByLabel("Costo pendiente (aún no se conoce)");
+  await expect(pending).toBeChecked();
+  // Sin cambios: lo dice en vez de no hacer nada.
+  await form.getByLabel(/^Motivo de la corrección/).fill("Costo conocido al cerrar el lote");
+  await form.getByRole("button", { name: "Guardar corrección", exact: true }).click();
+  await expect(form.getByText(/No hay cambios para guardar/)).toBeVisible();
+  await form.getByLabel("Costo de adquisición COP").fill("180.000");
+  await expect(pending).not.toBeChecked();
+  await form.getByRole("button", { name: "Guardar corrección", exact: true }).click();
+  await expect(page.getByText("Corrección guardada.")).toBeVisible({ timeout: 20000 });
+  await expect.poll(async () => (await json("/rest/v1/rpc/erp_workshop_read", "POST", { p_unit_id: received.unitId }, token)).unit.acquisition_cost_cop).toBe(180000);
+});
+
 test("arreglo adicional en la revisión: se agrega con nombre y valor, suma al costo y el administrador lo anula", async ({ page }) => {
   test.setTimeout(90000);
   const location = await command("location", { code: `E2E-${randomUUID().slice(0, 7).toUpperCase()}`, name: "Banco arreglo E2E" });

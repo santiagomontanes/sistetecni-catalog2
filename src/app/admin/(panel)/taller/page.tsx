@@ -71,6 +71,8 @@ export default function WorkshopPage() {
   const [componentResults, setComponentResults] = useState<WorkshopUnit[] | null>(null);
   const dirty = useRef(false); const retry = useRef<{ signature: string; key: string } | undefined>(undefined);
   const currentVersion = useRef<number | undefined>(undefined);
+  const lastError = useRef("");
+  const [savedCorrection, setSavedCorrection] = useState<string | null>(null);
   const load = useCallback(async (force = false) => {
     try {
       const result = await callAdminAction(readWorkshop, { unitId, search, offset });
@@ -83,7 +85,7 @@ export default function WorkshopPage() {
   }, [unitId, search, offset]);
   useEffect(() => { const params = new URLSearchParams(window.location.search); const paso = PHASES.find(p => p.paso === params.get("paso")); if (paso) setPhase(paso.id); const vista = params.get("vista"); if (isFase2Tab(vista)) setFase2Tab(vista); const initial = params.get("unit"); if (initial) setUnitId(initial); const code = params.get("qr"); if (code) { setSearch(code); setQr(code); } }, []);
   useEffect(() => { dirty.current = false; void load(true); const timer = setInterval(() => void load(), 5000); const reconnect = () => void load(); window.addEventListener("online", reconnect); return () => { clearInterval(timer); window.removeEventListener("online", reconnect); }; }, [load]);
-  const selectUnit = useCallback((id: string) => { if(dirty.current&&!window.confirm("Hay campos sin guardar. ¿Descartarlos y abrir la unidad seleccionada?"))return; dirty.current = false; setQr(""); setUnitId(id); setPhase(p => (p === "1" ? "2" : p)); window.history.replaceState(null, "", `/admin/taller?unit=${encodeURIComponent(id)}`); }, []);
+  const selectUnit = useCallback((id: string) => { if(dirty.current&&!window.confirm("Hay campos sin guardar. ¿Descartarlos y abrir la unidad seleccionada?"))return; dirty.current = false; setQr(""); setSavedCorrection(null); setUnitId(id); setPhase(p => (p === "1" ? "2" : p)); window.history.replaceState(null, "", `/admin/taller?unit=${encodeURIComponent(id)}`); }, []);
   const closeUnit = useCallback(() => { if (dirty.current && !window.confirm("Hay campos sin guardar. ¿Descartarlos y cerrar la ficha?")) return; dirty.current = false; setUnitId(undefined); const paso = PHASES.find(p => p.id === phase)?.paso ?? "1"; window.history.replaceState(null, "", `/admin/taller?paso=${paso}`); }, [phase]);
   const [candidates, setCandidates] = useState<LabelCandidate[] | null>(null);
   const openCode = useCallback((code: string) => { setQr(code); setSearch(code); setBlankForm(false); dirty.current = false; setCandidates(null); }, []);
@@ -114,15 +116,15 @@ export default function WorkshopPage() {
   useEffect(() => { if (qrInfo?.state === "assigned" && qrInfo.unit_id && qr) selectUnit(qrInfo.unit_id); }, [qrInfo, qr, selectUnit]);
   async function command(action: string, payload: Record<string, unknown>) {
     if (busy) return undefined;
-    setBusy(true); setError(""); setStatus("Guardando…");
+    setBusy(true); setError(""); lastError.current = ""; setStatus("Guardando…");
     const signature = JSON.stringify({ action, payload });
     if (retry.current?.signature !== signature) retry.current = { signature, key: crypto.randomUUID() };
     try {
       const result = await callAdminAction(commandWorkshop, { action, payload, key: retry.current.key });
-      if (!result.ok) { setError(result.message); setStatus(result.error === "workshop_version_conflict" ? "Conflicto: recargue y revise" : "Error al guardar · puede reintentar"); return undefined; }
+      if (!result.ok) { lastError.current = result.message; setError(result.message); setStatus(result.error === "workshop_version_conflict" ? "Conflicto: recargue y revise" : "Error al guardar · puede reintentar"); return undefined; }
       retry.current = undefined; dirty.current = false; setComponentResults(null); setStatus("Guardado"); await load(true);
       return result.data;
-    } catch { setError("Se perdió la conexión. Reintente la misma operación; el servidor evita duplicados."); setStatus("Error de conexión"); return undefined; }
+    } catch { lastError.current = "se perdió la conexión; reintente"; setError("Se perdió la conexión. Reintente la misma operación; el servidor evita duplicados."); setStatus("Error de conexión"); return undefined; }
     finally { setBusy(false); }
   }
   // Cambiar una pieza = retirar la vieja (si había), instalar el repuesto y dejar constancia; cada paso es idempotente y usa la versión que devuelve el anterior.
@@ -231,7 +233,7 @@ export default function WorkshopPage() {
       <div hidden={phase !== "1"} className="space-y-4">
       {unit.asset_kind === "computer" && <UnitAlerts unitId={unit.id} refresh={unit.row_version} />}
       <div onChange={e => e.stopPropagation()}><UnitPhotos unitId={unit.id} onSaved={() => void load()} /></div>
-      <details className={card}><summary className="cursor-pointer font-semibold">Evidencia original y correcciones de recepción</summary>{data?.receipts.map(r => <div key={r.id} className="my-2 rounded bg-slate-50 p-3"><p>{r.correction_of ? `Corrección: ${r.reason}` : "Instantánea original"} · {new Date(r.created_at).toLocaleString("es-CO")}</p><pre className="overflow-auto text-xs">{JSON.stringify(r.snapshot, null, 2)}</pre></div>)}{unit.asset_kind === "computer" && <UnitCorrection unit={unit} installed={(data?.components ?? []).filter(c => c.installed_in_unit_id === unit.id)} snapshot={data?.receipts.at(-1)?.snapshot as Record<string, unknown> | undefined} locations={locations} disabled={busy || !data?.enabled} onCorrect={async payload => { await command("correct_unit", versioned(payload)); }} />}</details>
+      <details className={card} open={savedCorrection === unit.id || undefined}><summary className="cursor-pointer font-semibold">Evidencia original y correcciones de recepción</summary>{data?.receipts.map(r => <div key={r.id} className="my-2 rounded bg-slate-50 p-3"><p>{r.correction_of ? `Corrección: ${r.reason}` : "Instantánea original"} · {new Date(r.created_at).toLocaleString("es-CO")}</p><pre className="overflow-auto text-xs">{JSON.stringify(r.snapshot, null, 2)}</pre></div>)}{unit.asset_kind === "computer" && <UnitCorrection unit={unit} installed={(data?.components ?? []).filter(c => c.installed_in_unit_id === unit.id)} snapshot={data?.receipts.at(-1)?.snapshot as Record<string, unknown> | undefined} locations={locations} disabled={busy || !data?.enabled} saved={savedCorrection === unit.id} onCorrect={async payload => { const ok = await command("correct_unit", versioned(payload)); if (ok) setSavedCorrection(unit.id); return ok ? null : (lastError.current || "revise la conexión e intente otra vez"); }} />}</details>
       </div>
       <fieldset disabled={busy || !data?.enabled} className="grid gap-4 sm:grid-cols-2">
         <form onSubmit={e => { e.preventDefault(); const fd = new FormData(e.currentTarget); void command("move", versioned({ locationId: fd.get("location"), reason: fd.get("reason") })); }} className="space-y-2"><label>Trasladar a<select name="location" required className={field}>{locationOptions}</select></label><input name="reason" placeholder="Motivo del traslado" minLength={3} required className={field} /><button className={button}>Guardar movimiento</button></form>
