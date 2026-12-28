@@ -183,3 +183,21 @@ Pruebas físicas F2‑H1 a H6: pendientes. El propietario decidió desplegar ant
   - código `5f3b6fe` publicado por Vercel;
   - humo: /, /catalog, /admin/login, /admin/taller, /admin/taller?paso=2 y /admin/rentabilidad → 200.
 - Pruebas: SQL 95/95 y E2E de Taller y Fase 2 18/18.
+
+### 7.3 Variante de la ficha técnica y retiro de referencias (2026-12-28)
+
+- Migración `20261228010000_fase2_ficha_variante_referencias.sql`:
+  - columna `unit_hardware_profiles.variant`, recuperada de `model_key` en las fichas existentes; antes la variante se perdía al recargar y un nuevo guardado la borraba;
+  - la clave del modelo se calcula con la marca y el modelo vigentes de la recepción más la variante guardada;
+  - `hardware_model_references` gana `retired_at`, `retired_by` y `retire_reason`. Las retiradas no se sugieren y volver a compartir las reactiva;
+  - historial inmutable `hardware_model_reference_events`;
+  - funciones `erp_hardware_references()` y `erp_hardware_reference_retire(jsonb,uuid)`, solo para el administrador (`users.manage`) y con motivo. No se borra nada.
+- Pantalla: Taller → 2 · Diagnóstico → Ajustes → «Referencias de ficha técnica por modelo». También hay un botón «Retirar referencia» junto a la sugerencia en la ficha del equipo.
+- Respaldo previo: `~/respaldos-fase2/prod-antes-referencias-20261228-184800.dump` (2031 líneas, lista sin error).
+- Ensayo en una copia restaurada: aplicada sin errores; `anon` no ejecuta las funciones nuevas; RLS activo en la tabla nueva.
+- Producción:
+  - 88 migraciones registradas, la última es 20261228010000;
+  - 54 equipos y 48 ventas, sin cambios;
+  - código `887a0e7` publicado por Vercel;
+  - humo: /, /catalog, /admin/login, /admin/taller, Ajustes y /admin/rentabilidad → 200.
+- Pruebas: SQL 96/96, migraciones 39/39, E2E de Fase 2 4/4 y de Taller 15/15.
