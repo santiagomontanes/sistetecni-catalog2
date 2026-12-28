@@ -77,7 +77,7 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
       {data.alerts.toolsInstalled > 0 && <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">Hay {data.alerts.toolsInstalled} herramienta(s) de prueba instalada(s) en este equipo. Devuélvala(s) antes de cerrar.</p>}
       {msg && <p role={msg.tone === "error" ? "alert" : "status"} className={`rounded-lg px-3 py-2 text-sm ${msg.tone === "error" ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800"}`}>{msg.text}</p>}
 
-      <HardwareProfilePanel unitId={unitId} />
+      <HardwareProfilePanel unitId={unitId} isAdmin={isAdmin} />
 
       <div className={card}>
         <div className="flex flex-wrap items-center justify-between gap-2">

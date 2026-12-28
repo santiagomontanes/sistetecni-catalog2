@@ -151,14 +151,32 @@ test("ficha técnica con ranuras y foto opcional de una avería", async ({ page 
   await page.getByLabel("Verificación de RAM").selectOption("verified");
   await page.getByRole("button", { name: "Agregar conexión" }).click();
   await page.getByLabel("Conexión 1", { exact: true }).selectOption("sata25");
-  await page.getByRole("button", { name: "Guardar ficha", exact: true }).click();
-  await expect(page.getByText("Ficha técnica guardada.")).toBeVisible();
+  await page.getByLabel("Variante del modelo").fill(`i5 ${run}`);
+  await page.getByRole("button", { name: "Guardar y compartir como referencia del modelo" }).click();
+  await expect(page.getByText("Ficha guardada y compartida como referencia del modelo.")).toBeVisible();
   await expect(page.getByText(/disponibles 1/)).toBeVisible();
   // Foto opcional en la avería ya solucionada: se guarda comprimida en el almacenamiento privado.
   const png = await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 200, g: 30, b: 30 } } }).png().toBuffer();
   await page.getByLabel("Foto de la avería (opcional)").first().setInputFiles({ name: "averia.png", mimeType: "image/png", buffer: png });
   await expect(page.getByText("Foto guardada.").first()).toBeVisible({ timeout: 20000 });
   await expect(page.getByAltText("Evidencia").first()).toBeVisible();
+  // La variante se conserva al recargar (antes el campo volvía vacío).
+  await page.reload();
+  await page.getByRole("tab", { name: /Diagnóstico/ }).click();
+  await page.getByText(/Ficha técnica: ranuras de RAM/).click();
+  await expect(page.getByLabel("Variante del modelo")).toHaveValue(`i5 ${run}`);
+  // El administrador retira la referencia desde Ajustes, con motivo.
+  await page.goto(`${appUrl}/admin/taller?paso=2&vista=ajustes`);
+  const refs = page.getByRole("region", { name: "Referencias de ficha técnica por modelo" });
+  const row = refs.getByRole("listitem").filter({ hasText: `i5 ${run}`.toLowerCase() });
+  await expect(row).toBeVisible();
+  page.once("dialog", d => void d.accept("Variante equivocada"));
+  await row.getByRole("button", { name: "Retirar referencia" }).click();
+  await expect(page.getByText(/retirada\./)).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await refs.getByLabel("Mostrar también las retiradas").check();
+  await expect(row.getByText(/Variante equivocada/)).toBeVisible();
+  await page.screenshot({ path: "test-results/fase2-referencias.png", fullPage: true });
 });
 
 test("rentabilidad: costo actualizado congelado al vender y utilidad después de costos directos", async ({ page }) => {

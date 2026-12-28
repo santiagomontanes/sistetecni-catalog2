@@ -181,6 +181,43 @@ test("FASE 2 · cierre funcional y financiero", async t => {
       assert.deepEqual([hw.suggestion.data.ramSlots, hw.suggestion.data.ramMaxTotalGb, hw.suggestion.data.ramTech], [2, 16, "DDR3L"]);
     });
 
+    await t.test("variante guardada y referencia equivocada retirada con motivo (solo administrador)", async () => {
+      const save = (c, unitId, p) => one(c, "select erp_hardware_profile_save($1::jsonb,$2) r", [JSON.stringify({ unitId, ...p }), randomUUID()]);
+      const read = (c, unitId) => one(c, "select erp_hardware_profile($1) r", [unitId]);
+      const unit = await receive([], "Asus", `Var ${s}`), twin = await receive([], "Asus", `Var ${s}`);
+      // Se equivoca de variante y la comparte.
+      await save(T, unit, { variant: "i3  4 GB", ramSlots: 0, ramSolderedGb: 4, ramVerification: "verified", publishReference: true });
+      let hw = await read(T, unit);
+      assert.equal(hw.profile.variant, "i3 4 GB", "la variante vuelve al recargar");
+      assert.equal(hw.modelKey, `asus|var ${s.toLowerCase()}|i3 4 gb`);
+      // Guardar otra vez sin tocar la variante la conserva (antes se perdía).
+      await save(T, unit, { version: hw.profile.row_version, variant: hw.profile.variant, ramSlots: 0, ramSolderedGb: 4, ramVerification: "verified", notes: "otra vez" });
+      assert.equal((await read(T, unit)).modelKey, `asus|var ${s.toLowerCase()}|i3 4 gb`);
+      // Corrige la variante y comparte la buena: la equivocada sigue existiendo hasta que se retire.
+      hw = await read(T, unit);
+      await save(T, unit, { version: hw.profile.row_version, variant: "i5", ramSlots: 1, ramSolderedGb: 4, ramVerification: "verified", publishReference: true });
+      const wrongKey = `asus|var ${s.toLowerCase()}|i3 4 gb`;
+      await save(T, twin, { variant: "i3 4 GB" });
+      assert.equal((await read(T, twin)).suggestion.modelKey, wrongKey);
+      await assert.rejects(one(T, "select erp_hardware_reference_retire($1::jsonb,$2) r", [JSON.stringify({ modelKey: wrongKey, reason: "Variante equivocada" }), randomUUID()]), /erp_forbidden|permission|permiso/i);
+      await assert.rejects(one(a, "select erp_hardware_reference_retire($1::jsonb,$2) r", [JSON.stringify({ modelKey: wrongKey, reason: "x" }), randomUUID()]), /workshop_reason_required/);
+      await one(a, "select erp_hardware_reference_retire($1::jsonb,$2) r", [JSON.stringify({ modelKey: wrongKey, reason: "Variante equivocada" }), randomUUID()]);
+      await assert.rejects(one(a, "select erp_hardware_reference_retire($1::jsonb,$2) r", [JSON.stringify({ modelKey: wrongKey, reason: "Otra vez" }), randomUUID()]), /fase2_reference_retired/);
+      assert.equal((await read(T, twin)).suggestion, null, "una referencia retirada ya no se sugiere");
+      assert.equal((await read(T, twin)).profile.variant, "i3 4 GB", "retirar no cambia la ficha de ningún equipo");
+      const refs = await one(a, "select erp_hardware_references() r");
+      const wrong = refs.find(r => r.modelKey === wrongKey), good = refs.find(r => r.modelKey === `asus|var ${s.toLowerCase()}|i5`);
+      assert.equal(wrong.retireReason, "Variante equivocada"); assert.ok(wrong.retiredAt); assert.equal(good.retiredAt, null);
+      assert.equal(Number(await one(db, "select count(*) r from hardware_model_reference_events where model_key=$1", [wrongKey])), 1);
+      await assert.rejects(db.query("delete from hardware_model_reference_events where model_key=$1", [wrongKey]));
+      // Volver a compartir desde un equipo la reactiva.
+      const tw = await read(T, twin);
+      await save(T, twin, { version: tw.profile.row_version, variant: "i3 4 GB", ramSlots: 0, ramSolderedGb: 4, ramVerification: "verified", publishReference: true });
+      assert.equal((await read(T, unit)).suggestion.modelKey, `asus|var ${s.toLowerCase()}|i5`);
+      assert.equal((await one(a, "select erp_hardware_references() r")).find(r => r.modelKey === wrongKey).retiredAt, null);
+      await assert.rejects(one(T, "select erp_hardware_profile_save($1::jsonb,$2) r", [JSON.stringify({ unitId: unit, version: (await read(T, unit)).profile.row_version, variant: "a|b" }), randomUUID()]), /fase2_variant_invalid/);
+    });
+
     await t.test("precio de referencia: último costo, promedio de compras comparables y proveedores anteriores", async () => {
       const lot = (await a.query("select public.erp_auction_lot_create($1::jsonb,$2::uuid) r", [JSON.stringify({ supplier: `Proveedor RAM ${s}`, purchasedOn: "2026-12-01", machines: 0, memories: 2, totalPriceCop: "90000" }), randomUUID()])).rows[0].r;
       const cap = 100 + Math.floor(Math.random() * 400); // capacidad única por corrida: la base es compartida

@@ -2,10 +2,11 @@
 
 // Taller · paso 2 (Diagnóstico) sin equipo abierto: indicadores reales, pendientes, localizador de equipos y piezas, herramientas de prueba,
 // catálogo de pruebas, ubicaciones por propósito y planes de configuración.
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { callAdminAction } from "@/lib/callAdminAction";
-import { fase2Command, getDashboard, getPlans, listTools, locateComponents, locateUnits, planCommand, setImportEnabled } from "@/app/admin/fase2/actions";
+import { fase2Command, getDashboard, getPlans, listHardwareReferences, listTools, locateComponents, locateUnits, planCommand, retireHardwareReference, setImportEnabled, type HardwareReference } from "@/app/admin/fase2/actions";
+import { modelKeyLabel, portLabels } from "./HardwareProfilePanel";
 import { readWorkshop, commandWorkshop } from "@/app/admin/taller/actions";
 import { getErpProfile } from "@/supabase/auth";
 import { cop, locationPurposeLabels, specParts, stageLabels, type ComponentItem, type Dashboard, type LocatorItem, type PlanList, type Stage, type Tool } from "@/lib/fase2/types";
@@ -235,11 +236,42 @@ function SettingsView({ isAdmin, say, locations }: { isAdmin: boolean; say: (ok:
         <div className="mt-1 flex flex-wrap gap-2">{Object.entries(locationPurposeLabels).map(([k, label]) => <label key={k} className="flex items-center gap-1 text-xs"><input type="checkbox" checked={cur.includes(k)}
           onChange={async e => { const next = e.target.checked ? [...cur, k] : cur.filter(x => x !== k); if (await run("location_purposes", { locationId: l.id, purposes: next }, "Propósitos guardados.")) setList(list.map(x => x.id === l.id ? { ...x, purposes: next } as WorkshopLocation : x)); }} />{label}</label>)}</div></li>; })}</ul></section>
     <TestCatalog say={say} />
+    <ModelReferences say={say} />
     <section className={card}><h2 className="font-semibold">Importación de informes del software de diagnóstico</h2>
       <p className="text-sm text-muted">Preparación para el software propio (doc 27). Desactivada hasta que exista. Nunca aprueba un equipo por sí sola.</p>
       <div className="mt-2 flex gap-2"><button className={btn} onClick={async () => { const r = await callAdminAction(setImportEnabled, { enabled: true }); say(r.ok, r.ok ? "Importación activada." : r.message); }}>Activar</button>
         <button className={btn} onClick={async () => { const r = await callAdminAction(setImportEnabled, { enabled: false }); say(r.ok, r.ok ? "Importación desactivada." : r.message); }}>Desactivar</button></div></section>
   </div>;
+}
+
+// Referencias de ficha técnica por modelo: el administrador retira las equivocadas (con motivo). Nada se borra.
+function ModelReferences({ say }: { say: (ok: boolean, t: string) => void }) {
+  const [list, setList] = useState<HardwareReference[] | null>(null);
+  const [showRetired, setShowRetired] = useState(false);
+  const sayRef = useRef(say); sayRef.current = say; // «say» cambia en cada render del padre: no debe recargar la lista
+  const load = useCallback(async () => { const r = await callAdminAction(listHardwareReferences, {}); if (r.ok) setList(r.data); else sayRef.current(false, r.message); }, []);
+  useEffect(() => { void load(); }, [load]);
+  const summary = (d: Record<string, unknown>) => [d.ramSolderedGb != null && `RAM soldada ${d.ramSolderedGb} GB`, d.ramSlots != null && `${d.ramSlots} ranura(s)`, typeof d.ramTech === "string" && d.ramTech,
+    d.ramMaxTotalGb != null && `máx. ${d.ramMaxTotalGb} GB`, d.storageIntegrated === true && "almacenamiento integrado",
+    ...((d.storagePorts as { type: string }[] | undefined) ?? []).map(p => portLabels[p.type] ?? p.type)].filter(Boolean).join(" · ") || "sin datos";
+  const retire = async (r: HardwareReference) => {
+    const reason = window.prompt(`¿Por qué retira la referencia «${modelKeyLabel(r.modelKey)}»? Dejará de sugerirse; ninguna ficha de equipo cambia.`);
+    if (!reason) return; if (reason.trim().length < 3) { say(false, "Escriba el motivo (mínimo 3 caracteres)."); return; }
+    const res = await callAdminAction(retireHardwareReference, { modelKey: r.modelKey, reason, key: crypto.randomUUID() });
+    say(res.ok, res.ok ? `Referencia «${modelKeyLabel(r.modelKey)}» retirada.` : res.message); if (res.ok) await load();
+  };
+  const shown = (list ?? []).filter(r => showRetired || !r.retiredAt);
+  return <section className={card} aria-label="Referencias de ficha técnica por modelo"><h2 className="font-semibold">Referencias de ficha técnica por modelo</h2>
+    <p className="text-sm text-muted">Son las fichas compartidas con «Guardar y compartir como referencia del modelo». Si una quedó con el modelo o la variante equivocados, retírela: deja de sugerirse y queda constancia del motivo. Volver a compartirla desde un equipo la reactiva.</p>
+    <label className="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={showRetired} onChange={e => setShowRetired(e.target.checked)} /> Mostrar también las retiradas</label>
+    {list === null ? <p className="mt-2 text-sm text-muted">Cargando…</p> : shown.length === 0 ? <p className="mt-2 text-sm text-muted">No hay referencias.</p> :
+      <ul className="mt-2 divide-y divide-border">{shown.map(r => <li key={r.modelKey} className="flex flex-wrap items-start justify-between gap-2 py-2 text-sm">
+        <div><p className="font-medium">{modelKeyLabel(r.modelKey)}{r.retiredAt && <span className="ml-2 text-xs font-normal text-red-700">retirada</span>}</p>
+          <p className="text-xs text-muted">{summary(r.data)}</p>
+          <p className="text-xs text-muted">De {r.fromUnit ?? "otro equipo"} · {r.verifiedBy ?? "—"} · {new Date(r.verifiedAt).toLocaleDateString("es-CO")} · {r.units} ficha(s) con esta clave</p>
+          {r.retiredAt && <p className="text-xs text-red-700">Retirada por {r.retiredBy ?? "—"} el {new Date(r.retiredAt).toLocaleDateString("es-CO")}: {r.retireReason}</p>}</div>
+        {!r.retiredAt && <button type="button" className={btn} onClick={() => void retire(r)}>Retirar referencia</button>}</li>)}</ul>}
+  </section>;
 }
 
 function TestCatalog({ say }: { say: (ok: boolean, t: string) => void }) {

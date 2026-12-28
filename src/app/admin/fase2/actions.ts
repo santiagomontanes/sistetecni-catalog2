@@ -62,6 +62,9 @@ const messages: Record<string, string> = {
   fase2_reference_requires_verified: "Para compartir la ficha con el modelo, marque como verificada la sección de RAM o de almacenamiento.",
   fase2_model_unknown: "El equipo no tiene marca y modelo registrados: no se puede crear una referencia por modelo.",
   fase2_port_invalid: "Tipo de conexión de almacenamiento no válido.",
+  fase2_variant_invalid: "La variante admite hasta 80 caracteres y no puede llevar «|».",
+  fase2_reference_missing: "No encontré esa referencia de modelo.",
+  fase2_reference_retired: "Esa referencia ya estaba retirada.",
   fase2_sale_item_missing: "No encontré ese ítem de venta.",
 };
 
@@ -128,6 +131,15 @@ export async function getHardwareProfile(input: { accessToken: unknown; unitId: 
 }
 export async function saveHardwareProfile(input: { accessToken: unknown; payload: Record<string, unknown>; key: string }) {
   try { return rpc<{ version: number }>(input.accessToken, "inventory.manage", "erp_hardware_profile_save", { p_payload: z.record(z.unknown()).parse(input.payload), p_key: uuid.parse(input.key) }); } catch (error) { return failure(error); }
+}
+export type HardwareReference = { modelKey: string; data: Record<string, unknown>; verifiedAt: string; verifiedBy: string | null; fromUnit: string | null; units: number;
+  retiredAt: string | null; retiredBy: string | null; retireReason: string | null };
+export async function listHardwareReferences(input: { accessToken: unknown }) { return rpc<HardwareReference[]>(input.accessToken, "users.manage", "erp_hardware_references", {}); }
+export async function retireHardwareReference(input: { accessToken: unknown; modelKey: string; reason: string; key: string }) {
+  try {
+    const payload = { modelKey: z.string().min(3).max(300).parse(input.modelKey), reason: z.string().trim().min(3).max(1000).parse(input.reason) };
+    return rpc<{ modelKey: string }>(input.accessToken, "users.manage", "erp_hardware_reference_retire", { p_payload: payload, p_key: uuid.parse(input.key) });
+  } catch (error) { return failure(error); }
 }
 export async function adjustSaleCost(input: { accessToken: unknown; payload: { saleItemId: string; amount: string; reason: string; resolvesPending?: boolean }; key: string }) {
   try {
