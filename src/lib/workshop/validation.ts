@@ -15,6 +15,8 @@ export const componentSchema = z.object({
   connector: optionalText(80), voltage: z.number().positive().nullable().optional(),
   current: z.number().positive().nullable().optional(), watts: z.number().positive().nullable().optional(),
   notes: optionalText(500),
+  // Repuesto específico de un modelo (batería, pantalla, teclado): marca y modelo del computador al que sirve.
+  forModel: optionalText(120),
   brand: optionalText(60), reference: optionalText(80), serial: optionalText(120), speedMhz: z.number().int().positive().max(20000).nullable().optional(),
   installation: z.enum(["removable", "soldered", "integrated", "unknown"]).optional(),
   // Batería: interna o extraíble (las dos se pueden retirar); para baterías no aplica soldada/integrada.

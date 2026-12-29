@@ -14,6 +14,7 @@ El Taller tiene 5 pasos: **1 · Recepción**, **2 · Diagnóstico**, **3 · Repa
 - Con eso, el sistema calcula solo qué piezas le faltan a cada equipo de ese producto. Lo muestra en la ficha del equipo («Configuración final de este equipo») y en **Taller → 2 · Diagnóstico → Planificación y compras** («Piezas que faltan»), con lo que hay libre en bodega y lo que falta comprar.
 - **Pedido del cliente:** en la ficha del equipo, «Personalizar para este equipo», escriba lo que pide y el motivo. Solo se cambia RAM, disco y batería; el procesador y la gráfica de un portátil no.
 - Las fotos del producto no se suben en la recepción: van en el paso 5 o en Productos.
+- **Repuestos que llegan (por ejemplo, 3 baterías):** Taller → «Registrar repuesto suelto». Elija el tipo, escriba en **«Para qué equipo»** la marca y el modelo (escójalo de la lista para que coincida), ponga la **cantidad**, el costo de cada una y márquelas **Funcional** si ya se probaron. Cada una queda con su propio código (STUB-…). Solo las piezas «Funcional» cuentan como disponibles en «Piezas que faltan».
 
 **Antes de empezar:** vincule el celular con el computador de su estación (Taller → «Celular y estación»). Así cada acción queda con su estación.
 
@@ -60,6 +61,6 @@ Aquí ya **no se usan piezas de prueba**: se prueba el equipo tal como se va a v
 1. En «Componentes instalados y repuestos», instale o retire las piezas definitivas (RAM, discos), escaneando la pieza reservada.
 2. Anote el sistema y los programas instalados, y llene los controles finales.
 3. Pulse **Iniciar verificación final**: un diagnóstico corto que prueba encendido, arranque, RAM, disco y estabilidad. Al terminar, pulse **Aprobar verificación final**.
-4. Pulse **Terminar configuración final** y elija la ubicación de destino («Listos para alistamiento»).
+4. Pulse **Terminar configuración final** y elija la ubicación de destino («Listos para alistamiento»). Se puede terminar con la configuración del producto, la personalizada del equipo o la de un plan: el equipo debe tener ya instalado lo que esa configuración pide.
 
 Esto **no** publica el equipo ni lo deja a la venta. Después sigue el **paso 5 · Diseño y acabado** (skin, limpieza y fotos si el producto no tiene).

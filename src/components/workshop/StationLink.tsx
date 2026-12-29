@@ -20,7 +20,9 @@ export default function StationLink({unitId,onSelect,onRefresh,onScan,sender,onS
  const lost=useCallback((message:string)=>{stationCb.current?.(null);setLink(null);setPairCode("");setRole(null);roleRef.current=null;seen.current=null;setStatus(message);},[setLink]);
  async function action(input:unknown){setBusy(true);try{const r=await callAdminAction(stationAction,{input});if(!r.ok){setStatus(r.error);return false;}if(r.data.token){setLink({id:r.data.id,token:r.data.token});setPairCode(r.data.code??"");last.current=null;seen.current=null;}setStatus("Conectado · guardado");return true;}catch{setStatus("Error de conexión. Reintenta.");return false;}finally{setBusy(false);}}
  useEffect(()=>{if(!link)return;let stopped=false;let timer:ReturnType<typeof setTimeout>;let failures=0;
-  const poll=async()=>{try{const r=await callAdminAction(stationAction,{input:{action:"read",...link}});if(stopped)return;
+  const poll=async()=>{try{
+   // Si la respuesta no llega (p. ej. la página navegó mientras la consulta estaba en curso), a los 15 s se reintenta: el vínculo nunca deja de escuchar.
+   const r=await Promise.race([callAdminAction(stationAction,{input:{action:"read",...link}}),new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error("station_poll_timeout")),15000))]);if(stopped)return;
    if(!r.ok){if(r.code==="link_invalid_or_expired"){lost("Vínculo terminado (revocado, vencido o de otra sesión). Vincula de nuevo si lo necesitas.");return;}setStatus(r.error);return;}
    failures=0;stationCb.current?.(r.data.station??null);setStatus(r.data.paired?"Conectado · sincronizado":"Esperando celular · código válido 5 minutos");
    roleRef.current=r.data.role??null;setRole(r.data.role??null);

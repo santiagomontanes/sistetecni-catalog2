@@ -158,6 +158,8 @@ export async function getUnitTarget(input: { accessToken: unknown; unitId: strin
   try { return rpc<UnitTarget>(input.accessToken, "inventory.read", "erp_unit_target", { p_unit: uuid.parse(input.unitId) }); } catch (error) { return failure(error); }
 }
 export async function getAutoNeeds(input: { accessToken: unknown }) { return rpc<AutoNeeds>(input.accessToken, "inventory.read", "erp_auto_needs", {}); }
+// Marca y modelo de los computadores ya recibidos: sugerencias para «para qué equipo» de un repuesto.
+export async function listKnownModels(input: { accessToken: unknown }) { return rpc<string[]>(input.accessToken, "inventory.read", "erp_known_models", {}); }
 const gb = z.union([z.number().int().min(0).max(32768), z.null()]);
 const targetPayload = z.object({ scope: z.enum(["product", "unit", "unit_clear"]), id: uuid, version: z.number().int().positive().optional(), ramPhysicalGb: gb.optional(), ramVirtualGb: gb.optional(),
   storageGb: gb.optional(), storageType: z.enum(["SSD", "HDD"]).nullable().optional(), storageInterface: z.enum(["SATA", "NVMe", "M2_SATA"]).nullable().optional(), batteryRequired: z.boolean().optional(),

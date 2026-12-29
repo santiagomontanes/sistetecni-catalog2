@@ -396,6 +396,28 @@ test("Repuesto suelto: usa una etiqueta ya impresa, la deja asignada y enlaza a 
   await expect(page.getByText("Etiqueta no válida")).toHaveCount(0);
 });
 
+test("Repuesto suelto: 3 baterías iguales para un modelo en un solo registro", async ({ page }) => {
+  test.setTimeout(90000);
+  const tag = randomUUID().slice(0, 6).toUpperCase();
+  const location = await command("location", { code: `BT-${tag}`, name: "Baterías E2E" });
+  const model = `Lenovo T440 ${tag}`;
+  await login(page);
+  await page.getByText("Registrar repuesto suelto", { exact: true }).click();
+  await page.getByLabel("Tipo repuesto").selectOption("battery");
+  await page.getByLabel("Descripción de la pieza").fill("Batería original 6 celdas");
+  await page.getByLabel("Para qué equipo (marca y modelo)").fill(model);
+  await page.getByLabel("Cantidad de piezas iguales").fill("3");
+  await page.getByLabel("Estado repuesto").selectOption("functional");
+  await page.getByLabel("Ubicación repuesto").selectOption(location.id);
+  await page.getByRole("button", { name: "Registrar repuesto", exact: true }).click();
+  await expect(page.getByText(/Se registraron 3 piezas: STUB-\d+, STUB-\d+, STUB-\d+/)).toBeVisible({ timeout: 30000 });
+  const res = await fetch(`${baseUrl}/rest/v1/product_units?select=unit_code,component_attributes&asset_kind=eq.battery&location_id=eq.${location.id}`, { headers: { apikey: anonKey, Authorization: `Bearer ${serviceKey}` } });
+  const rows = await res.json() as { unit_code: string; component_attributes: { forModel?: string } }[];
+  expect(rows).toHaveLength(3);
+  expect(new Set(rows.map(r => r.unit_code)).size).toBe(3);
+  expect(rows.every(r => r.component_attributes.forModel === model)).toBe(true);
+});
+
 test("Hoja combinada: QR nuevos de equipos y de RAM más reimpresiones, todo en un solo PDF", async ({ page }) => {
   test.setTimeout(120000);
   const location = await command("location", { code: `HC-${randomUUID().slice(0, 7).toUpperCase()}`, name: "Hoja combinada E2E" });

@@ -66,7 +66,7 @@ export const locationPurposeLabels: Record<string, string> = { fase2_pending: "P
   parts_pending: "Pendientes de componentes", verification: "Pendientes de verificación", ready_for_prep: "Listos para alistamiento", tool_storage: "Herramientas de prueba" };
 export const finishBlockLabels: Record<string, string> = { diagnosis_not_approved: "No tiene un diagnóstico aprobado", diagnosis_in_progress: "Hay un diagnóstico abierto",
   blocking_faults: "Hay averías activas que impiden continuar", corrective_not_verified: "Hay correctivos sin verificar", temp_changes_open: "Hay herramientas o piezas propias por devolver",
-  hardware_not_reverified: "Se cambió hardware después del último diagnóstico aprobado: haga la verificación final", no_configuration: "No tiene configuración definitiva planificada",
+  hardware_not_reverified: "Se cambió hardware después del último diagnóstico aprobado: haga la verificación final", no_configuration: "No tiene configuración final: defínala en el producto (paso 1), personalícela en este equipo o asígnelo a un plan",
   configuration_not_installed: "La RAM o el almacenamiento definitivos no están instalados como en el plan", other_parts_pending: "Faltan otros componentes requeridos (el administrador puede autorizarlo con motivo)",
   open_faults_need_note: "Quedan averías no bloqueantes: escriba una nota que las documente", destination_required: "Elija la ubicación de destino" };
 

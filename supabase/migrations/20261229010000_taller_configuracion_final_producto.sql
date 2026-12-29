@@ -47,6 +47,10 @@ create trigger target_config_events_immutable before update or delete on public.
 drop trigger if exists target_config_events_station on public.target_config_events;
 create trigger target_config_events_station before insert on public.target_config_events for each row execute function public.erp_stamp_station();
 
+-- Nombre de modelo normalizado (minúsculas, espacios simples): une «Asus  X450» y «asus x450».
+create or replace function public.erp_model_norm(p text) returns text
+language sql immutable set search_path=public,pg_temp as $$ select lower(btrim(regexp_replace(coalesce(p,''),'\s+',' ','g'))) $$;
+
 -- 2. Cálculo de piezas para una especificación cualquiera (mismo cuerpo que los planes) ------------------------------
 create or replace function public.erp_needs_for_target(p_unit uuid, p_spec jsonb) returns jsonb
 language plpgsql stable security definer set search_path=public,pg_temp as $$
@@ -145,7 +149,7 @@ begin
 
   if t.battery_required and prof->>'hasBattery'<>'yes' then
     v_out:=v_out||jsonb_build_object('kind','battery','tech',concat_ws(' ',prof->>'brand',prof->>'model'),'form','-','gb',null,'quantity',1,
-      'groupKey','battery|'||coalesce(lower(concat_ws(' ',prof->>'brand',prof->>'model')),'?'),'compatibilityPending',true);
+      'groupKey','battery|'||coalesce(nullif(public.erp_model_norm(concat_ws(' ',prof->>'brand',prof->>'model')),''),'?'),'compatibilityPending',true);
   end if;
   return jsonb_build_object('needs',v_out,'keep',v_keep,'remove',v_remove,'blocked',v_blocked,'profile',prof,
     'hardware',case when h.unit_id is null then null else jsonb_build_object('ramSlots',h.ram_slots,'ramMaxTotalGb',h.ram_max_total_gb,'ramVerification',h.ram_verification,'storagePorts',h.storage_ports,'storageVerification',h.storage_verification) end);
@@ -294,12 +298,347 @@ begin
   return jsonb_build_object('id',v_id,'version',(v_after->>'row_version')::int);
 end $$;
 
+-- Pieza disponible para un grupo (batería: por «para qué equipo»; si no se indicó, por la descripción, como antes). SATA de 2,5" y M.2 SATA se distinguen por el formato; NVMe solo con interfaz NVMe.
+create or replace function public.erp_component_matches(p_unit public.product_units, p_group text) returns boolean
+language sql stable security definer set search_path=public,pg_temp as $$
+  select p_unit.asset_kind=split_part(p_group,'|',1) and p_unit.installed_in_unit_id is null and p_unit.operational_use='stock'
+    and p_unit.status not in ('sold','retired') and p_unit.component_condition='functional'
+    and case split_part(p_group,'|',1)
+      when 'ram' then coalesce(p_unit.component_attributes->>'generation','?')=split_part(p_group,'|',2)
+        and (p_unit.component_attributes->>'formFactor' is null or case split_part(p_group,'|',3)
+              when 'SODIMM' then replace(upper(p_unit.component_attributes->>'formFactor'),'-','') like '%SODIMM%'
+              else replace(upper(p_unit.component_attributes->>'formFactor'),'-','') not like '%SODIMM%' end)
+        and (p_unit.component_attributes->>'capacityGb')::numeric=split_part(p_group,'|',4)::numeric
+      when 'storage' then coalesce(p_unit.component_attributes->>'technology','SSD')=split_part(p_group,'|',2)
+        and (p_unit.component_attributes->>'capacityGb')::numeric=split_part(p_group,'|',4)::numeric
+        and case split_part(p_group,'|',3)
+          when '?' then true
+          when 'NVMe' then p_unit.component_attributes->>'interface'='NVMe'
+          when 'M2_SATA' then p_unit.component_attributes->>'interface'='SATA' and coalesce(p_unit.component_attributes->>'formFactor','') ~* 'm\.?2'
+          when 'SATA' then p_unit.component_attributes->>'interface'='SATA' and coalesce(p_unit.component_attributes->>'formFactor','') !~* 'm\.?2'
+          else false end
+      when 'battery' then public.erp_model_norm(coalesce(nullif(p_unit.component_attributes->>'forModel',''),p_unit.component_attributes->>'notes'))=split_part(p_group,'|',2)
+      else false end;
+$$;
+
+-- Modelos de computador ya recibidos: sugerencias para «para qué equipo» de baterías, pantallas y teclados.
+create or replace function public.erp_known_models() returns jsonb
+language plpgsql stable security definer set search_path=public,pg_temp as $$
+begin
+  perform public.erp_assert_permission('inventory.read');
+  return coalesce((select jsonb_agg(m order by m) from (
+    select distinct on (public.erp_model_norm(x)) btrim(regexp_replace(x,'\s+',' ','g')) m
+    from (select concat_ws(' ',nullif(btrim(r.snapshot->>'brand'),''),nullif(btrim(r.snapshot->>'model'),'')) x
+          from public.workshop_receipts r join public.product_units u on u.id=r.unit_id where u.asset_kind='computer') s
+    where x<>'' order by public.erp_model_norm(x), x) d),'[]');
+end $$;
+
+
+-- 6. Terminar la configuración final con la configuración vigente (no solo con un plan manual) -----------------------
+create or replace function public.erp_unit_effective_needs(p_unit uuid) returns jsonb
+language plpgsql stable security definer set search_path=public,pg_temp as $$
+declare e jsonb:=public.erp_unit_effective_target(p_unit);
+begin
+  if jsonb_typeof(e->'spec')<>'object' then return null; end if;
+  return public.erp_needs_for_target(p_unit,e->'spec');
+end $$;
+
+create or replace function public.erp_fase2_stage(p_unit uuid) returns text
+language plpgsql stable security definer set search_path=public,pg_temp as $$
+declare d public.workshop_diagnoses%rowtype; v_open text[]; pu public.config_plan_units%rowtype; n jsonb; v_res integer;
+begin
+  if exists(select 1 from public.workshop_fase2_completions where unit_id=p_unit and reopened_at is null) then return 'completed'; end if;
+  select * into d from public.workshop_diagnoses where unit_id=p_unit order by started_at desc limit 1;
+  if not found then return 'diagnosis_pending'; end if;
+  select array_agg(status) into v_open from public.workshop_faults where unit_id=p_unit and status<>'solved' and blocking;
+  if d.status='in_progress' then return case when d.kind='final_verification' then 'final_verification_pending' else 'diagnosis_in_progress' end; end if;
+  if 'in_repair'=any(v_open) then return 'corrective_in_progress'; end if;
+  if 'verification_pending'=any(v_open) then return 'repair_verification_pending'; end if;
+  if cardinality(v_open)>0 then return 'corrective_pending'; end if;
+  if not exists(select 1 from public.workshop_diagnoses where unit_id=p_unit and status='approved') then return 'diagnosis_pending'; end if;
+  -- Configuración vigente: plan manual, personalización del equipo o la del producto (etapa 2).
+  n:=public.erp_unit_effective_needs(p_unit);
+  if n is null then return 'config_pending'; end if;
+  select * into pu from public.config_plan_units where unit_id=p_unit and status='planned';
+  if jsonb_array_length(coalesce(n->'blocked','[]'))>0 then return 'config_pending'; end if;
+  if jsonb_array_length(n->'needs')=0 and jsonb_array_length(n->'remove')=0 then
+    if exists(select 1 from public.workshop_diagnoses x where x.unit_id=p_unit and x.status='approved'
+        and x.closed_at>coalesce((select max(e.created_at) from public.workshop_events e where e.unit_id=p_unit and e.event_type='component_move'),'-infinity')) then return 'hardware_verified'; end if;
+    return 'final_verification_pending';
+  end if;
+  if exists(select 1 from public.component_reservations where unit_id=p_unit and plan_id=pu.plan_id and status='consumed') then return 'assembly_in_progress'; end if;
+  select count(*) into v_res from public.component_reservations where unit_id=p_unit and status='active';
+  if v_res=0 and pu.plan_id is null then return 'components_pending'; end if;
+  if v_res=0 then return case when exists(select 1 from public.config_plans where id=pu.plan_id and status='approved') then 'components_pending' else 'config_planned' end; end if;
+  if v_res>=jsonb_array_length(n->'needs') then return 'components_reserved'; end if;
+  return 'components_pending';
+end $$;
+
+create or replace function public.erp_plan_command(p_action text, p_payload jsonb, p_key uuid)
+returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+declare
+  v_actor uuid:=auth.uid(); v_prev public.workshop_operations%rowtype; v_result jsonb:='{}';
+  v_plan public.config_plans%rowtype; v_target public.config_plan_targets%rowtype; v_req public.part_purchase_requests%rowtype; v_line public.part_purchase_request_lines%rowtype;
+  v_unit public.product_units%rowtype; v_comp public.product_units%rowtype; v_res public.component_reservations%rowtype;
+  v_id uuid; v_x jsonb; v_n integer; v_reason text:=nullif(btrim(p_payload->>'reason'),''); v_admin boolean; v_status text; v_needs jsonb; v_missing text[];
+  v_budget bigint; v_incomplete boolean; v_imp public.workshop_diagnostic_imports%rowtype; v_diag public.workshop_diagnoses%rowtype; v_last timestamptz; v_loc uuid;
+begin
+  perform public.erp_assert_permission('inventory.manage');
+  if p_key is null or p_payload is null or jsonb_typeof(p_payload)<>'object' or octet_length(p_payload::text)>220000 then raise exception 'fase2_invalid_request'; end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_key::text,719));
+  select * into v_prev from public.workshop_operations where id=p_key;
+  if found then
+    if v_prev.actor_id<>v_actor or v_prev.action<>'plan.'||p_action or v_prev.payload<>p_payload then raise exception 'workshop_idempotency_conflict'; end if;
+    return v_prev.result;
+  end if;
+  v_admin:=public.erp_has_permission('users.manage');
+  perform set_config('erp.workshop_write','on',true);
+
+  -- Planificación: supervisor/bodega/administrador (purchases.manage). Instalar y cerrar: técnico.
+  if p_action in ('plan_create','plan_target','plan_assign','plan_release_unit','plan_approve','plan_cancel','plan_price','reserve','reserve_release','request_create','request_submit','request_receive_line') then
+    perform public.erp_assert_permission('purchases.manage');
+  end if;
+
+  if p_action='plan_create' then
+    insert into public.config_plans(name,lot_id,notes,created_by) values(btrim(p_payload->>'name'),nullif(p_payload->>'lotId','')::uuid,nullif(btrim(p_payload->>'notes'),''),v_actor) returning * into v_plan;
+    insert into public.config_plan_versions(plan_id,version,action,data,actor_id) values(v_plan.id,1,'created',p_payload,v_actor);
+    v_result:=jsonb_build_object('id',v_plan.id);
+
+  elsif p_action in ('plan_target','plan_assign','plan_release_unit','plan_approve','plan_cancel','plan_price') then
+    select * into v_plan from public.config_plans where id=(p_payload->>'planId')::uuid for update;
+    if not found then raise exception 'fase2_plan_missing'; end if;
+    if v_plan.status in ('cancelled','completed') then raise exception 'fase2_plan_closed'; end if;
+    if p_action='plan_target' then
+      if (p_payload->>'targetId') is not null then
+        update public.config_plan_targets set name=btrim(p_payload->>'name'),ram_total_gb=nullif(p_payload->>'ramGb','')::int,storage_gb=nullif(p_payload->>'storageGb','')::int,
+          storage_type=nullif(p_payload->>'storageType',''),storage_interface=nullif(p_payload->>'storageInterface',''),battery_required=coalesce((p_payload->>'batteryRequired')::boolean,false),
+          other_parts=nullif(btrim(p_payload->>'otherParts'),''),product_id=nullif(p_payload->>'productId','')::uuid,quantity=nullif(p_payload->>'quantity','')::int,active=coalesce((p_payload->>'active')::boolean,true)
+        where id=(p_payload->>'targetId')::uuid and plan_id=v_plan.id returning id into v_id;
+        if v_id is null then raise exception 'fase2_target_missing'; end if;
+        -- Reservas que ya no corresponden a lo que necesita el objetivo se liberan de forma controlada.
+        update public.component_reservations r set status='released',closed_at=now(),closed_by=v_actor,close_reason='Objetivo modificado'
+        where r.plan_id=v_plan.id and r.status='active' and r.unit_id in (select unit_id from public.config_plan_units where target_id=v_id and status='planned')
+          and not exists(select 1 from jsonb_array_elements(public.erp_plan_unit_needs(r.unit_id,v_id)->'needs') x where x->>'groupKey'=r.group_key);
+      else
+        insert into public.config_plan_targets(plan_id,name,ram_total_gb,storage_gb,storage_type,storage_interface,battery_required,other_parts,product_id,quantity)
+        values(v_plan.id,btrim(p_payload->>'name'),nullif(p_payload->>'ramGb','')::int,nullif(p_payload->>'storageGb','')::int,nullif(p_payload->>'storageType',''),nullif(p_payload->>'storageInterface',''),
+          coalesce((p_payload->>'batteryRequired')::boolean,false),nullif(btrim(p_payload->>'otherParts'),''),nullif(p_payload->>'productId','')::uuid,nullif(p_payload->>'quantity','')::int) returning id into v_id;
+      end if;
+      v_result:=jsonb_build_object('targetId',v_id);
+    elsif p_action='plan_assign' then
+      select * into v_target from public.config_plan_targets where id=(p_payload->>'targetId')::uuid and plan_id=v_plan.id and active;
+      if not found then raise exception 'fase2_target_missing'; end if;
+      v_n:=0;
+      for v_x in select * from jsonb_array_elements(coalesce(p_payload->'unitIds','[]')) loop
+        select * into v_unit from public.product_units where id=(v_x#>>'{}')::uuid for update;
+        if not found or v_unit.asset_kind<>'computer' or v_unit.status in ('sold','retired') then raise exception 'workshop_unit_missing'; end if;
+        if v_plan.lot_id is not null and v_unit.auction_lot_id is distinct from v_plan.lot_id then raise exception 'fase2_unit_not_in_lot:%',v_unit.unit_code; end if;
+        -- Un equipo en otro plan se mueve aquí solo liberando antes sus reservas.
+        update public.component_reservations set status='released',closed_at=now(),closed_by=v_actor,close_reason='Equipo reasignado' where unit_id=v_unit.id and status='active';
+        update public.config_plan_units set status='released',closed_at=now() where unit_id=v_unit.id and status='planned';
+        insert into public.config_plan_units(plan_id,target_id,unit_id,added_by) values(v_plan.id,v_target.id,v_unit.id,v_actor);
+        perform public.erp_fase2_event(v_unit.id,'fase2.plan_assign','{}',jsonb_build_object('planId',v_plan.id,'target',v_target.name),null,p_key);
+        v_n:=v_n+1;
+      end loop;
+      v_result:=jsonb_build_object('assigned',v_n);
+    elsif p_action='plan_release_unit' then
+      update public.component_reservations set status='released',closed_at=now(),closed_by=v_actor,close_reason=coalesce(v_reason,'Equipo retirado del plan') where plan_id=v_plan.id and unit_id=(p_payload->>'unitId')::uuid and status='active';
+      update public.config_plan_units set status='released',closed_at=now() where plan_id=v_plan.id and unit_id=(p_payload->>'unitId')::uuid and status='planned';
+      v_result:=jsonb_build_object('released',true);
+    elsif p_action='plan_approve' then
+      if v_plan.status<>'draft' then raise exception 'fase2_plan_not_draft'; end if;
+      -- Un objetivo técnicamente imposible (sin ranuras, por encima del máximo, sin conexión compatible) no se aprueba.
+      select array_agg(distinct b->>'code') into v_missing from public.config_plan_units pu cross join lateral jsonb_array_elements(coalesce(public.erp_plan_unit_needs(pu.unit_id,pu.target_id)->'blocked','[]')) b
+        where pu.plan_id=v_plan.id and pu.status='planned';
+      if cardinality(v_missing)>0 then raise exception 'fase2_plan_infeasible:%',array_to_string(v_missing,','); end if;
+      update public.config_plans set status='approved',approved_by=v_actor,approved_at=now(),updated_at=now() where id=v_plan.id;
+      v_result:=jsonb_build_object('status','approved');
+    elsif p_action='plan_cancel' then
+      if v_reason is null then raise exception 'workshop_reason_required'; end if;
+      update public.component_reservations set status='released',closed_at=now(),closed_by=v_actor,close_reason='Plan cancelado' where plan_id=v_plan.id and status='active';
+      update public.config_plan_units set status='released',closed_at=now() where plan_id=v_plan.id and status='planned';
+      update public.config_plans set status='cancelled',updated_at=now() where id=v_plan.id;
+      v_result:=jsonb_build_object('status','cancelled');
+    else -- plan_price
+      if not public.erp_has_permission('profitability.view') then raise exception 'erp_forbidden'; end if;
+      if (p_payload->>'unitCost') is null or (p_payload->>'unitCost')='' then
+        delete from public.config_plan_prices where plan_id=v_plan.id and group_key=p_payload->>'groupKey';
+      else
+        insert into public.config_plan_prices(plan_id,group_key,unit_cost_cop,source,supplier_id,note,updated_by)
+        values(v_plan.id,p_payload->>'groupKey',(p_payload->>'unitCost')::bigint,coalesce(p_payload->>'source','manual'),nullif(p_payload->>'supplierId','')::uuid,nullif(btrim(p_payload->>'note'),''),v_actor)
+        on conflict (plan_id,group_key) do update set unit_cost_cop=excluded.unit_cost_cop,source=excluded.source,supplier_id=excluded.supplier_id,note=excluded.note,updated_by=v_actor,updated_at=now();
+      end if;
+      v_result:=jsonb_build_object('groupKey',p_payload->>'groupKey');
+    end if;
+    update public.config_plans set version=version+1,updated_at=now() where id=v_plan.id returning version into v_n;
+    insert into public.config_plan_versions(plan_id,version,action,data,reason,actor_id) values(v_plan.id,v_n,p_action,p_payload,v_reason,v_actor);
+
+  elsif p_action='reserve' then
+    select * into v_plan from public.config_plans where id=(p_payload->>'planId')::uuid;
+    if not found or v_plan.status not in ('draft','approved') then raise exception 'fase2_plan_missing'; end if;
+    select * into v_comp from public.product_units where id=(p_payload->>'componentId')::uuid for update;
+    if not found then raise exception 'workshop_component_missing'; end if;
+    if v_comp.operational_use='diagnostic_tool' then raise exception 'fase2_tool_not_installable'; end if;
+    if not public.erp_component_matches(v_comp,p_payload->>'groupKey') then raise exception 'fase2_component_not_matching'; end if;
+    if exists(select 1 from public.component_reservations where component_id=v_comp.id and status='active') then raise exception 'fase2_component_reserved'; end if;
+    if (p_payload->>'unitId') is not null and not exists(select 1 from public.config_plan_units where plan_id=v_plan.id and unit_id=(p_payload->>'unitId')::uuid and status='planned') then raise exception 'fase2_unit_not_in_plan'; end if;
+    insert into public.component_reservations(component_id,plan_id,unit_id,group_key,created_by) values(v_comp.id,v_plan.id,nullif(p_payload->>'unitId','')::uuid,p_payload->>'groupKey',v_actor) returning * into v_res;
+    v_result:=jsonb_build_object('id',v_res.id);
+
+  elsif p_action='reserve_release' then
+    if v_reason is null then raise exception 'workshop_reason_required'; end if;
+    update public.component_reservations set status='released',closed_at=now(),closed_by=v_actor,close_reason=v_reason where id=(p_payload->>'reservationId')::uuid and status='active' returning id into v_id;
+    if v_id is null then raise exception 'fase2_reservation_missing'; end if;
+    v_result:=jsonb_build_object('id',v_id);
+
+  elsif p_action='request_create' then
+    -- Convierte faltantes en una solicitud (borrador). No crea inventario, compras ni pagos.
+    if jsonb_typeof(p_payload->'lines')<>'array' or jsonb_array_length(p_payload->'lines') not between 1 and 50 then raise exception 'fase2_invalid_request'; end if;
+    insert into public.part_purchase_requests(plan_id,lot_id,notes,requested_by)
+    values(nullif(p_payload->>'planId','')::uuid,coalesce(nullif(p_payload->>'lotId','')::uuid,(select lot_id from public.config_plans where id=nullif(p_payload->>'planId','')::uuid)),nullif(btrim(p_payload->>'notes'),''),v_actor) returning * into v_req;
+    for v_x in select * from jsonb_array_elements(p_payload->'lines') loop
+      insert into public.part_purchase_request_lines(request_id,group_key,kind,attrs,quantity,unit_cost_cop,cost_source,supplier_id)
+      values(v_req.id,v_x->>'groupKey',split_part(v_x->>'groupKey','|',1),coalesce(v_x->'attrs','{}'),(v_x->>'quantity')::int,nullif(v_x->>'unitCost','')::bigint,case when nullif(v_x->>'unitCost','') is null then null else nullif(nullif(v_x->>'costSource',''),'pending_quote') end,nullif(v_x->>'supplierId','')::uuid);
+    end loop;
+    select sum(quantity*unit_cost_cop), bool_or(unit_cost_cop is null) into v_budget, v_incomplete from public.part_purchase_request_lines where request_id=v_req.id;
+    update public.part_purchase_requests set budget_cop=v_budget,incomplete_budget=v_incomplete where id=v_req.id;
+    insert into public.part_purchase_request_events(request_id,to_status,note,actor_id) values(v_req.id,'draft','Creada desde faltantes',v_actor);
+    v_result:=jsonb_build_object('id',v_req.id,'number',v_req.request_number,'budget',v_budget,'incomplete',v_incomplete);
+
+  elsif p_action in ('request_submit','request_status','request_receive_line') then
+    select * into v_req from public.part_purchase_requests where id=(p_payload->>'requestId')::uuid for update;
+    if not found then raise exception 'fase2_request_missing'; end if;
+    if p_action='request_submit' then
+      if v_req.status<>'draft' then raise exception 'fase2_request_invalid_status'; end if;
+      v_status:='pending_approval';
+    elsif p_action='request_status' then
+      -- Aprobar, iniciar compra o cancelar: solo el administrador. Aprobar no crea inventario ni registra capital.
+      if not v_admin then raise exception 'erp_forbidden'; end if;
+      v_status:=p_payload->>'status';
+      if not ((v_req.status='pending_approval' and v_status in ('approved','cancelled','draft')) or (v_req.status='approved' and v_status in ('in_progress','cancelled'))
+        or (v_req.status in ('in_progress','partial') and v_status='cancelled') or (v_req.status='draft' and v_status='cancelled')) then raise exception 'fase2_request_invalid_status'; end if;
+      if v_status='cancelled' and v_reason is null then raise exception 'workshop_reason_required'; end if;
+      -- Compatibilidad sin verificar: la compra definitiva no se aprueba salvo aceptación explícita del administrador con motivo.
+      if v_status='approved' and exists(select 1 from public.part_purchase_request_lines l where l.request_id=v_req.id
+          and (split_part(l.group_key,'|',2)='?' or split_part(l.group_key,'|',3)='?'
+            or (v_req.plan_id is not null and exists(select 1 from jsonb_array_elements(public.erp_plan_summary(v_req.plan_id)->'groups') g where g->>'groupKey'=l.group_key and (g->>'compatibilityPending')::boolean)))) then
+        if coalesce((p_payload->>'acceptUnverified')::boolean,false) and v_reason is not null then
+          update public.part_purchase_requests set unverified_accepted_reason=v_reason,unverified_accepted_by=v_actor where id=v_req.id;
+        else raise exception 'fase2_request_unverified'; end if;
+      end if;
+    else -- request_receive_line: vincula una pieza ya recibida físicamente (component_receive) con la línea.
+      if v_req.status not in ('approved','in_progress','partial') then raise exception 'fase2_request_invalid_status'; end if;
+      select * into v_line from public.part_purchase_request_lines where id=(p_payload->>'lineId')::uuid and request_id=v_req.id for update;
+      if not found then raise exception 'fase2_line_missing'; end if;
+      select * into v_comp from public.product_units where id=(p_payload->>'componentId')::uuid for update;
+      if not found or v_comp.asset_kind<>v_line.kind then raise exception 'fase2_component_not_matching'; end if;
+      if v_line.received_qty>=v_line.quantity then raise exception 'fase2_line_complete'; end if;
+      insert into public.part_purchase_receipts(line_id,component_id,received_by) values(v_line.id,v_comp.id,v_actor);
+      update public.part_purchase_request_lines set received_qty=received_qty+1 where id=v_line.id;
+      if coalesce((p_payload->>'reserve')::boolean,true) and v_req.plan_id is not null and public.erp_component_matches(v_comp,v_line.group_key)
+        and not exists(select 1 from public.component_reservations where component_id=v_comp.id and status='active') then
+        insert into public.component_reservations(component_id,plan_id,group_key,created_by) values(v_comp.id,v_req.plan_id,v_line.group_key,v_actor);
+      end if;
+      v_status:=case when (select bool_and(received_qty>=quantity) from public.part_purchase_request_lines where request_id=v_req.id) then 'received' else 'partial' end;
+    end if;
+    update public.part_purchase_requests set status=v_status,approved_by=case when v_status='approved' then v_actor else approved_by end,approved_at=case when v_status='approved' then now() else approved_at end,updated_at=now() where id=v_req.id;
+    insert into public.part_purchase_request_events(request_id,from_status,to_status,note,data,actor_id) values(v_req.id,v_req.status,v_status,v_reason,jsonb_strip_nulls(jsonb_build_object('lineId',p_payload->>'lineId','componentId',p_payload->>'componentId')),v_actor);
+    v_result:=jsonb_build_object('id',v_req.id,'status',v_status);
+
+  elsif p_action='capital_entry' then
+    if not v_admin then raise exception 'erp_forbidden'; end if;
+    if p_payload->>'kind' not in ('budget','financing_request','capital_contribution','own_cash','purchase_made','payment_made') then raise exception 'fase2_invalid_request'; end if;
+    insert into public.lot_capital_entries(lot_id,plan_id,request_id,kind,amount_cop,note,reversal_of,actor_id)
+    values(nullif(p_payload->>'lotId','')::uuid,nullif(p_payload->>'planId','')::uuid,nullif(p_payload->>'requestId','')::uuid,p_payload->>'kind',(p_payload->>'amount')::bigint,nullif(btrim(p_payload->>'note'),''),nullif(p_payload->>'reversalOf','')::uuid,v_actor) returning id into v_id;
+    v_result:=jsonb_build_object('id',v_id);
+
+  elsif p_action in ('import_preview','import_decide') then
+    if p_action='import_preview' then
+      if not coalesce((select import_enabled from public.erp_fase2_settings),false) then raise exception 'fase2_import_disabled'; end if;
+      v_x:=p_payload->'report';
+      if jsonb_typeof(v_x)<>'object' or v_x->>'schema'<>'sistetecni.diagnostic/1' or jsonb_typeof(v_x->'results')<>'array' then raise exception 'fase2_import_invalid'; end if;
+      select * into v_unit from public.product_units where id=(p_payload->>'unitId')::uuid;
+      if not found then raise exception 'workshop_unit_missing'; end if;
+      if exists(select 1 from public.workshop_diagnostic_imports where sha256=encode(sha256(convert_to(v_x::text,'UTF8')),'hex')) then raise exception 'fase2_import_duplicate'; end if;
+      insert into public.workshop_diagnostic_imports(unit_id,schema_version,sha256,report,discrepancies,created_by)
+      values(v_unit.id,v_x->>'schema',encode(sha256(convert_to(v_x::text,'UTF8')),'hex'),v_x,
+        (select coalesce(jsonb_agg(d),'[]') from (
+          select jsonb_build_object('type','unit_mismatch','report',v_x->'unit'->>'code','erp',v_unit.unit_code) d where v_x->'unit'->>'code' is distinct from v_unit.unit_code
+          union all select jsonb_build_object('type','serial_mismatch','report',v_x->'unit'->>'serial','erp',v_unit.serial_number) where v_x->'unit'->>'serial' is not null and v_x->'unit'->>'serial' is distinct from v_unit.serial_number
+          union all select jsonb_build_object('type','unknown_test','test',r->>'test') from jsonb_array_elements(v_x->'results') r where not exists(select 1 from public.workshop_test_definitions t where t.code=r->>'test' and t.active)
+          union all select jsonb_build_object('type','invalid_result','test',r->>'test') from jsonb_array_elements(v_x->'results') r where r->>'result' not in ('passed','failed','pending','not_applicable','unable')) q),v_actor) returning * into v_imp;
+      v_result:=jsonb_build_object('id',v_imp.id,'discrepancies',v_imp.discrepancies);
+    else
+      select * into v_imp from public.workshop_diagnostic_imports where id=(p_payload->>'importId')::uuid for update;
+      if not found or v_imp.status<>'preview' then raise exception 'fase2_import_missing'; end if;
+      if p_payload->>'decision'='reject' then
+        update public.workshop_diagnostic_imports set status='rejected',decided_by=v_actor,decided_at=now(),note=v_reason where id=v_imp.id;
+      else
+        -- Informe de otro equipo: solo con corrección autorizada del administrador. Nunca aprueba el diagnóstico.
+        if exists(select 1 from jsonb_array_elements(v_imp.discrepancies) d where d->>'type' in ('unit_mismatch','invalid_result')) and not (v_admin and v_reason is not null) then raise exception 'fase2_import_mismatch'; end if;
+        select * into v_diag from public.workshop_diagnoses where unit_id=v_imp.unit_id and status='in_progress' for update;
+        if not found then raise exception 'fase2_diagnosis_missing'; end if;
+        insert into public.workshop_test_results(diagnosis_id,unit_id,test_code,result,measured_value,measured_unit,note,method,source,software_version,import_id,reviewed_by,actor_id)
+        select v_diag.id,v_imp.unit_id,r->>'test',r->>'result',nullif(r->>'value','')::numeric,nullif(r->>'unit',''),nullif(r->>'note',''),nullif(r->>'method',''),'imported',v_imp.report->'software'->>'version',v_imp.id,v_actor,v_actor
+        from jsonb_array_elements(v_imp.report->'results') r
+        where exists(select 1 from public.workshop_test_definitions t where t.code=r->>'test' and t.active) and r->>'result' in ('passed','failed','pending','not_applicable','unable');
+        get diagnostics v_n=row_count;
+        update public.workshop_diagnostic_imports set status='applied',diagnosis_id=v_diag.id,decided_by=v_actor,decided_at=now(),note=v_reason where id=v_imp.id;
+        perform public.erp_fase2_event(v_imp.unit_id,'fase2.import_apply','{}',jsonb_build_object('importId',v_imp.id,'results',v_n),v_reason,p_key);
+      end if;
+      v_result:=jsonb_build_object('id',v_imp.id);
+    end if;
+
+  elsif p_action='fase2_finish' then
+    select * into v_unit from public.product_units where id=(p_payload->>'unitId')::uuid for update;
+    if not found or v_unit.asset_kind<>'computer' then raise exception 'workshop_unit_missing'; end if;
+    if exists(select 1 from public.workshop_fase2_completions where unit_id=v_unit.id and reopened_at is null) then raise exception 'fase2_already_completed'; end if;
+    v_missing:='{}';
+    if not exists(select 1 from public.workshop_diagnoses where unit_id=v_unit.id and status='approved') then v_missing:=array_append(v_missing,'diagnosis_not_approved'); end if;
+    if exists(select 1 from public.workshop_diagnoses where unit_id=v_unit.id and status='in_progress') then v_missing:=array_append(v_missing,'diagnosis_in_progress'); end if;
+    if exists(select 1 from public.workshop_faults where unit_id=v_unit.id and status<>'solved' and (blocking or severity='critical')) then v_missing:=array_append(v_missing,'blocking_faults'); end if;
+    if exists(select 1 from public.workshop_faults where unit_id=v_unit.id and status='verification_pending') then v_missing:=array_append(v_missing,'corrective_not_verified'); end if;
+    if exists(select 1 from public.workshop_temp_changes where unit_id=v_unit.id and closed_at is null) then v_missing:=array_append(v_missing,'temp_changes_open'); end if;
+    select max(created_at) into v_last from public.workshop_events where unit_id=v_unit.id and event_type='component_move';
+    if v_last is not null and not exists(select 1 from public.workshop_diagnoses where unit_id=v_unit.id and status='approved' and closed_at>v_last) then v_missing:=array_append(v_missing,'hardware_not_reverified'); end if;
+    v_needs:=public.erp_unit_effective_needs(v_unit.id);
+    if v_needs is null then v_missing:=array_append(v_missing,'no_configuration');
+    else
+      if exists(select 1 from jsonb_array_elements(v_needs->'needs') x where x->>'kind' in ('ram','storage')) or exists(select 1 from jsonb_array_elements(v_needs->'remove') x) or jsonb_array_length(coalesce(v_needs->'blocked','[]'))>0 then v_missing:=array_append(v_missing,'configuration_not_installed'); end if;
+      if exists(select 1 from jsonb_array_elements(v_needs->'needs') x where x->>'kind' not in ('ram','storage')) and not (v_admin and v_reason is not null and coalesce((p_payload->>'authorizePending')::boolean,false)) then v_missing:=array_append(v_missing,'other_parts_pending'); end if;
+    end if;
+    if exists(select 1 from public.workshop_faults where unit_id=v_unit.id and status<>'solved') and length(coalesce(v_reason,''))<3 then v_missing:=array_append(v_missing,'open_faults_need_note'); end if;
+    v_loc:=nullif(p_payload->>'locationId','')::uuid;
+    if v_loc is null or not exists(select 1 from public.workshop_locations where id=v_loc and active) then v_missing:=array_append(v_missing,'destination_required'); end if;
+    if cardinality(v_missing)>0 then raise exception 'fase2_finish_blocked:%',array_to_string(v_missing,','); end if;
+    insert into public.workshop_fase2_completions(unit_id,completed_by,location_id,checklist,note)
+    values(v_unit.id,v_actor,v_loc,jsonb_build_object('needs',v_needs,'cost',public.erp_unit_updated_cost(v_unit.id),'openFaults',(select count(*) from public.workshop_faults where unit_id=v_unit.id and status<>'solved')),v_reason);
+    update public.config_plan_units set status='completed',closed_at=now() where unit_id=v_unit.id and status='planned';
+    update public.product_units set location_id=v_loc,workshop_phase=case when workshop_phase in ('reception','diagnosis','technical','repair') then 'aesthetic' else workshop_phase end where id=v_unit.id;
+    perform public.erp_fase2_event(v_unit.id,'fase2.finish',jsonb_build_object('locationId',v_unit.location_id,'phase',v_unit.workshop_phase),jsonb_build_object('locationId',v_loc,'stage','completed','label','Configuración final terminada — listo para el paso 5'),v_reason,p_key);
+    v_result:=jsonb_build_object('unitId',v_unit.id,'stage','completed');
+
+  elsif p_action='fase2_reopen' then
+    if not v_admin or v_reason is null then raise exception 'erp_forbidden'; end if;
+    update public.workshop_fase2_completions set reopened_by=v_actor,reopened_at=now(),reopen_reason=v_reason where unit_id=(p_payload->>'unitId')::uuid and reopened_at is null returning id into v_id;
+    if v_id is null then raise exception 'fase2_not_completed'; end if;
+    perform public.erp_fase2_event((p_payload->>'unitId')::uuid,'fase2.reopen','{}',jsonb_build_object('completionId',v_id),v_reason,p_key);
+    v_result:=jsonb_build_object('id',v_id);
+
+  else
+    raise exception 'fase2_unknown_action';
+  end if;
+
+  insert into public.workshop_operations(id,actor_id,action,payload,result) values(p_key,v_actor,'plan.'||p_action,p_payload,v_result);
+  return v_result;
+end $$;
+
 do $$ declare f text; begin
-  foreach f in array array['erp_product_target(uuid)','erp_unit_target(uuid)','erp_auto_needs()','erp_target_config_save(jsonb,uuid)'] loop
+  foreach f in array array['erp_known_models()','erp_product_target(uuid)','erp_unit_target(uuid)','erp_auto_needs()','erp_target_config_save(jsonb,uuid)'] loop
     execute format('revoke all on function public.%s from public,anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
-  foreach f in array array['erp_needs_for_target(uuid,jsonb)','erp_plan_unit_needs(uuid,uuid)','erp_target_spec(integer,integer,text,text,boolean)','erp_unit_effective_target(uuid)','erp_target_config_row(jsonb)'] loop
+  foreach f in array array['erp_model_norm(text)','erp_unit_effective_needs(uuid)','erp_needs_for_target(uuid,jsonb)','erp_plan_unit_needs(uuid,uuid)','erp_target_spec(integer,integer,text,text,boolean)','erp_unit_effective_target(uuid)','erp_target_config_row(jsonb)'] loop
     execute format('revoke all on function public.%s from public,anon,authenticated', f);
   end loop;
 end $$;
