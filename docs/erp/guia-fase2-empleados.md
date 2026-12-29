@@ -5,6 +5,16 @@ El Taller tiene 5 pasos: **1 · Recepción**, **2 · Diagnóstico**, **3 · Repa
 - Si necesita arreglo, va al paso 3.
 - Si solo falta un repuesto de quitar y poner (batería, pantalla, teclado), puede seguir configurando en el paso 4 mientras llega.
 
+## 0. Configuración final (desde la recepción)
+- Al asociar o crear el **producto comercial** en la recepción, llene **«Configuración final con la que se vende este producto»**:
+  - RAM física;
+  - RAM virtual (solo comercial: se configura en Windows y no cuenta para compras);
+  - disco y su conexión;
+  - si debe tener batería.
+- Con eso, el sistema calcula solo qué piezas le faltan a cada equipo de ese producto. Lo muestra en la ficha del equipo («Configuración final de este equipo») y en **Taller → 2 · Diagnóstico → Planificación y compras** («Piezas que faltan»), con lo que hay libre en bodega y lo que falta comprar.
+- **Pedido del cliente:** en la ficha del equipo, «Personalizar para este equipo», escriba lo que pide y el motivo. Solo se cambia RAM, disco y batería; el procesador y la gráfica de un portátil no.
+- Las fotos del producto no se suben en la recepción: van en el paso 5 o en Productos.
+
 **Antes de empezar:** vincule el celular con el computador de su estación (Taller → «Celular y estación»). Así cada acción queda con su estación.
 
 ## 1. Tomar un equipo

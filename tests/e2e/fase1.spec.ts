@@ -136,6 +136,15 @@ test("FASE 1 integral: lote heterogéneo, hoja mixta, celular vinculado, piezas,
     await one.getByLabel("Nombre comercial").fill(`Dell Latitude 5490 E2E ${run}`);
     await one.getByRole("button", { name: "Crear producto y asociarlo" }).click();
     await expect(one.getByText(/Se asociará a Dell Latitude 5490 E2E/)).toBeVisible({ timeout: 20000 });
+    // Configuración final del producto desde la recepción (la RAM virtual es solo comercial). Enter no confirma la recepción.
+    const target = one.getByRole("group", { name: "Configuración final del producto" });
+    await target.getByLabel("Producto: RAM física GB").fill("16");
+    await target.getByLabel("Producto: RAM virtual GB").fill("8");
+    await target.getByLabel("Producto: disco GB").fill("512");
+    await target.getByLabel("Producto: disco GB").press("Enter");
+    await target.getByRole("button", { name: "Guardar configuración final del producto" }).click();
+    await expect(target.getByText(/Configuración final del producto guardada/)).toBeVisible({ timeout: 15000 });
+    await expect(target.getByText(/RAM 24 GB \(16 físicas \+ 8 virtuales\) · SSD 512 GB/)).toBeVisible();
     await expect(one.getByText(/Borrador guardado/)).toBeVisible({ timeout: 15000 });
     await one.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
     const unit1 = await newUnit(page, new URL(page.url()).searchParams.get("unit"));
@@ -148,6 +157,11 @@ test("FASE 1 integral: lote heterogéneo, hoja mixta, celular vinculado, piezas,
     expect([receipt1.station, typeof receipt1.sessionId, receipt1.commercial.mode]).toEqual(["Estación", "string", "created"]);
     const product = (await rest(`products?id=eq.${u1.product_id}&select=title,visible_web,stock`))[0];
     expect([product.visible_web, product.stock]).toEqual([false, 0]);
+    // La ficha del equipo muestra la configuración final del producto y lo que le falta.
+    await page.getByRole("tab", { name: /Diagnóstico/ }).click();
+    await expect(page.getByText(/RAM 24 GB \(16 físicas \+ 8 virtuales\) · SSD 512 GB/).first()).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/Le falta instalar:/).first()).toBeVisible();
+    await page.getByRole("tab", { name: /Recepción/ }).click();
     const removedRam = (await rest(`product_units?unit_code=eq.${ramLabel}&select=installed_in_unit_id,location_id,component_condition`))[0];
     expect(removedRam).toEqual({ installed_in_unit_id: null, location_id: drawer.id, component_condition: "untested" });
     expect((await rest(`product_units?installed_in_unit_id=eq.${unit1}&select=asset_kind`)).map((p: { asset_kind: string }) => p.asset_kind).sort()).toEqual(["battery", "ram", "storage"]);

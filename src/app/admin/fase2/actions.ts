@@ -65,6 +65,8 @@ const messages: Record<string, string> = {
   fase2_variant_invalid: "La variante admite hasta 80 caracteres y no puede llevar «|».",
   fase2_reference_missing: "No encontré esa referencia de modelo.",
   fase2_reference_retired: "Esa referencia ya estaba retirada.",
+  fase2_product_missing: "No encontré ese producto comercial.",
+  fase2_override_missing: "Este equipo no tiene una personalización activa.",
   fase2_sale_item_missing: "No encontré ese ítem de venta.",
 };
 
@@ -140,6 +142,28 @@ export async function retireHardwareReference(input: { accessToken: unknown; mod
     const payload = { modelKey: z.string().min(3).max(300).parse(input.modelKey), reason: z.string().trim().min(3).max(1000).parse(input.reason) };
     return rpc<{ modelKey: string }>(input.accessToken, "users.manage", "erp_hardware_reference_retire", { p_payload: payload, p_key: uuid.parse(input.key) });
   } catch (error) { return failure(error); }
+}
+export type TargetConfig = { ramPhysicalGb: number | null; ramVirtualGb: number | null; storageGb: number | null; storageType: "SSD" | "HDD" | null; storageInterface: "SATA" | "NVMe" | "M2_SATA" | null;
+  batteryRequired: boolean; notes?: string | null; reason?: string | null; active?: boolean; version: number; updatedAt: string };
+export type NeedsResult = { needs: import("@/lib/fase2/types").Need[]; remove: { id: string; code: string; gb: number }[]; keep: { code: string; gb: number }[]; blocked: { kind: string; code: string; detail: string }[] };
+export type UnitTarget = { unitId: string; productId: string | null; productTitle: string | null; product: TargetConfig | null; override: TargetConfig | null;
+  effective: { source: "plan" | "unit" | "product" | null; planName?: string; targetName?: string; reason?: string; ramVirtualGb?: number | null; spec: Record<string, unknown> | null }; result: NeedsResult | null };
+export type AutoNeeds = { units: { unitId: string; code: string; productTitle: string | null; source: "unit" | "product"; reason: string | null; needs: NeedsResult["needs"]; blocked: NeedsResult["blocked"] }[];
+  groups: { groupKey: string; required: number; available: number; pendingPurchase: number; shortageNow: number; shortageProjected: number; compatibilityPending: boolean; unitCost: number | null; costSource: string; capital: number | null }[];
+  withoutTarget: number; capitalRequired: number | null; capitalIncomplete: boolean };
+export async function getProductTarget(input: { accessToken: unknown; productId: string }) {
+  try { return rpc<{ productId: string; title: string | null; config: TargetConfig | null }>(input.accessToken, "inventory.read", "erp_product_target", { p_product: uuid.parse(input.productId) }); } catch (error) { return failure(error); }
+}
+export async function getUnitTarget(input: { accessToken: unknown; unitId: string }) {
+  try { return rpc<UnitTarget>(input.accessToken, "inventory.read", "erp_unit_target", { p_unit: uuid.parse(input.unitId) }); } catch (error) { return failure(error); }
+}
+export async function getAutoNeeds(input: { accessToken: unknown }) { return rpc<AutoNeeds>(input.accessToken, "inventory.read", "erp_auto_needs", {}); }
+const gb = z.union([z.number().int().min(0).max(32768), z.null()]);
+const targetPayload = z.object({ scope: z.enum(["product", "unit", "unit_clear"]), id: uuid, version: z.number().int().positive().optional(), ramPhysicalGb: gb.optional(), ramVirtualGb: gb.optional(),
+  storageGb: gb.optional(), storageType: z.enum(["SSD", "HDD"]).nullable().optional(), storageInterface: z.enum(["SATA", "NVMe", "M2_SATA"]).nullable().optional(), batteryRequired: z.boolean().optional(),
+  notes: z.string().max(500).optional(), reason: z.string().max(500).optional() });
+export async function saveTargetConfig(input: { accessToken: unknown; payload: z.input<typeof targetPayload>; key: string }) {
+  try { return rpc<{ id: string; version: number }>(input.accessToken, "inventory.manage", "erp_target_config_save", { p_payload: targetPayload.parse(input.payload), p_key: uuid.parse(input.key) }); } catch (error) { return failure(error); }
 }
 export async function adjustSaleCost(input: { accessToken: unknown; payload: { saleItemId: string; amount: string; reason: string; resolvesPending?: boolean }; key: string }) {
   try {

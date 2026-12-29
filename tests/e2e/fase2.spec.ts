@@ -187,6 +187,15 @@ test("ficha técnica con ranuras y foto opcional de una avería", async ({ page 
   await page.screenshot({ path: "test-results/fase2-referencias.png", fullPage: true });
 });
 
+test("necesidades automáticas en Planificación y compras", async ({ page }) => {
+  await login(page);
+  await page.goto(`${appUrl}/admin/taller?paso=2&vista=planes`);
+  const auto = page.getByRole("region", { name: "Necesidades automáticas" });
+  await expect(auto.getByText("Piezas que faltan según la configuración final de cada equipo")).toBeVisible();
+  await expect(auto.getByText(/Calculando/)).toHaveCount(0, { timeout: 20000 });
+  await expect(page.getByText("Nuevo plan de configuración")).toBeVisible();
+});
+
 test("rentabilidad: costo actualizado congelado al vender y utilidad después de costos directos", async ({ page }) => {
   const product = (await json("/rest/v1/products", "POST", { title: `Equipo F2 rentabilidad ${run}`, price: 500000, erp_stock_enabled: true }, token))[0];
   const unit = (await json("/rest/v1/product_units", "POST", { product_id: product.id, unit_code: `RENT-${run}`, status: "available", acquisition_cost_cop: 200000 }, token))[0];

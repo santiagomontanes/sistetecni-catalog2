@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { callAdminAction } from "@/lib/callAdminAction";
 import { finishRead } from "@/app/admin/estetica/actions";
 import { createProduct, getProductByIdAdmin } from "@/supabase/db";
+import { ProductTargetEditor } from "@/components/fase2/TargetConfig";
 
 // Asociación comercial opcional en la recepción. Reutiliza lo mismo que la Fase 3: la búsqueda de productos de estética
 // (erp_finish_read) y la creación de producto oculto en la tienda (createProduct con visibleWeb=false, stock 0).
@@ -60,7 +61,8 @@ export default function ReceptionCommercial({ value, onChange, physical, disable
       {value.mode !== "created" ? <button type="button" disabled={busy} onClick={() => void create()} className="rounded-lg border border-primary px-3 py-2 font-medium text-primary sm:col-span-2 sm:justify-self-start">Crear producto y asociarlo</button>
         : <button type="button" className="text-sm underline sm:col-span-2 sm:justify-self-start" onClick={() => choose("none")}>No asociar este producto</button>}
     </div>}
-    {value.mode !== "none" && <p className="text-sm">Se asociará a <strong>{value.title}</strong>{spec && !spec.visibleWeb ? " (oculto en la tienda)" : ""}. La unidad no queda disponible para venta ni se publica.</p>}
+    {value.mode !== "none" && <p className="text-sm">Se asociará a <strong>{value.title}</strong>{spec && !spec.visibleWeb ? " (oculto en la tienda)" : ""}. La unidad no queda disponible para venta ni se publica. Las fotos del producto se suben después (paso 5 o Productos).</p>}
+    {value.mode !== "none" && productId && <ProductTargetEditor key={productId} productId={productId} />}
     {diffs.length > 0 && <div role="note" className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900">Diferencias con la ficha del producto (no se cambia el producto compartido):<ul className="list-disc pl-5">{diffs.map(([n, p, f]) => <li key={n}>{n}: producto «{p}», este equipo «{f}»</li>)}</ul></div>}
     {msg && <p aria-live="polite" className="text-sm text-slate-700">{msg}</p>}
   </fieldset>;

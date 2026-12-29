@@ -29,6 +29,7 @@ import type { PartKind } from "@/lib/workshop/partKinds";
 import { screenInchOptions, screenTypeOptions, ramCapacityOptions, ramGenerationOptions, ramFormatOptions, storageCapacityOptions, storageFormatOptions, chargerVoltageOptions, chargerCurrentOptions, chargerWattsOptions, capacityLabel } from "@/lib/workshop/presets";
 import UnitCorrection from "@/components/workshop/UnitCorrection";
 import Fase2UnitPanel from "@/components/fase2/Fase2UnitPanel";
+import { UnitTargetPanel } from "@/components/fase2/TargetConfig";
 import UnitAlerts from "@/components/fase2/UnitAlerts";
 import Fase2Management, { isFase2Tab, type Fase2Tab } from "@/components/fase2/Fase2Management";
 import { getErpProfile } from "@/supabase/auth";
@@ -243,6 +244,7 @@ export default function WorkshopPage() {
         {unit.asset_kind === "computer" && unit.workshop_phase !== "repair" && <form onSubmit={e => { e.preventDefault(); const phase = new FormData(e.currentTarget).get("phase"); if (phase !== "ready" || window.confirm("Habilitar comercialmente esta unidad con producto y controles completos?")) void command("phase", versioned({ phase })); }} className="space-y-2"><label>Fase de trabajo<select name="phase" defaultValue={unit.workshop_phase ?? "reception"} className={field}>{Object.entries(phaseLabels).filter(([value]) => value !== "repair" && (value !== "warehouse" || unit.workshop_phase === "warehouse")).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label><button className={button}>Cambiar fase</button><p className="text-sm text-slate-600">Disponible exige producto y todos los controles obligatorios. Los cambios de hardware exigen repetir controles.</p></form>}
       </fieldset>
       <div hidden={phase !== "2"} className="space-y-4">
+      {unit.asset_kind === "computer" && phase === "2" && <div onChange={e => e.stopPropagation()}><UnitTargetPanel unitId={unit.id} /></div>}
       {unit.asset_kind === "computer" && phase === "2" && <div onChange={e => e.stopPropagation()}><Fase2UnitPanel mode="diagnosis" onGoTo={goToPaso} unitId={unit.id} isAdmin={isAdmin} onChanged={() => void load()}
         parts={(data?.components ?? []).filter(c => c.installed_in_unit_id === unit.id)} places={locations.filter(l => l.active !== false).map(l => ({ id: l.id, label: locationPath(locations, l.id) || l.name, purposes: (l as { purposes?: string[] | null }).purposes }))} /></div>}
       {unit.asset_kind === "computer" && <PartsReview installed={(data?.components ?? []).filter(c => c.installed_in_unit_id === unit.id)} reviews={data?.partReviews ?? []} disabled={busy || !data?.enabled}
@@ -255,6 +257,7 @@ export default function WorkshopPage() {
       </div>
       {unit.asset_kind === "computer" && <div hidden={phase !== "F"} className="space-y-4">
         <p className="rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900">Paso 4: instale las piezas definitivas (RAM, discos), los programas y haga la verificación final con todo puesto. No use piezas de prueba aquí.</p>
+      {phase === "F" && <div onChange={e => e.stopPropagation()}><UnitTargetPanel unitId={unit.id} /></div>}
       {phase === "F" && <div onChange={e => e.stopPropagation()}><Fase2UnitPanel mode="final" onGoTo={goToPaso} unitId={unit.id} isAdmin={isAdmin} onChanged={() => void load()}
         parts={(data?.components ?? []).filter(c => c.installed_in_unit_id === unit.id)} places={locations.filter(l => l.active !== false).map(l => ({ id: l.id, label: locationPath(locations, l.id) || l.name, purposes: (l as { purposes?: string[] | null }).purposes }))} /></div>}
         <details open className={card}><summary className="cursor-pointer text-base font-semibold">Componentes instalados y repuestos</summary><p className="text-sm text-slate-600">La compatibilidad desconocida debe comprobarse manualmente; no se deduce por número de ranuras. Cada pieza tiene su propio STU.</p><h4 className="mt-3 font-medium">Instalados en {unit.unit_code}</h4>{!(data?.components ?? []).some(c => c.installed_in_unit_id === unit.id) && <p className="text-sm">Este equipo no tiene piezas instaladas.</p>}
