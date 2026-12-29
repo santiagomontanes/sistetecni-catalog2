@@ -11,23 +11,25 @@ const field = "rounded-lg border border-border bg-white px-3 py-2 text-sm";
 const btn = "rounded-lg border border-border bg-white px-3 py-1.5 text-sm font-medium hover:bg-surface disabled:opacity-50";
 const when = (d: string) => new Date(d).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" });
 
-export default function SwapParts({ unitId, defaultModel, onChanged, refresh }: { unitId: string; defaultModel?: string; onChanged?: () => void; refresh?: unknown }) {
+// «pending» (de las alertas ya leídas) evita una consulta más al abrir la ficha; el historial se pide solo al abrirlo.
+export default function SwapParts({ unitId, defaultModel, onChanged, refresh, pending: given }: { unitId: string; defaultModel?: string; onChanged?: () => void; refresh?: unknown; pending?: SwapPart[] }) {
   const [items, setItems] = useState<SwapPart[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const load = useCallback(async () => { const r = await callAdminAction(listSwapParts, { unitId }); if (r.ok) setItems(r.data); }, [unitId]);
-  useEffect(() => { void load(); }, [load, refresh]);
+  const [wantAll, setWantAll] = useState(!given);
+  useEffect(() => { if (wantAll) void load(); }, [load, refresh, wantAll]);
 
   const run = async (action: string, payload: Record<string, unknown>, ok: string) => {
     setBusy(true); setMsg(null);
     const r = await callAdminAction(swapCommand, { action, payload, key: crypto.randomUUID() });
     setBusy(false);
     if (!r.ok) { setMsg({ tone: "error", text: r.message }); return false; }
-    setMsg({ tone: "ok", text: ok }); await load(); onChanged?.();
+    setMsg({ tone: "ok", text: ok }); if (wantAll) await load(); onChanged?.();
     return true;
   };
 
-  const pending = (items ?? []).filter(s => s.status === "pending"), done = (items ?? []).filter(s => s.status !== "pending");
+  const pending = given && !items ? given : (items ?? []).filter(s => s.status === "pending"), done = (items ?? []).filter(s => s.status !== "pending");
   return <section className="rounded-xl border border-border bg-white p-4 shadow-sm" aria-label="Piezas de cambio">
     <h3 className="font-semibold">Piezas de cambio: batería, pantalla, teclado ({pending.length} pendiente{pending.length === 1 ? "" : "s"})</h3>
     <p className="mt-1 text-xs text-muted">Si una de estas piezas está mala, márquela aquí en lugar de reportar una avería bloqueante. No impide aprobar el diagnóstico ni terminar el paso 4. Cuando llegue la pieza, escanéela aquí: su costo pasa al equipo en ese momento. Regístrela antes en «Registrar repuesto suelto» con «Para qué equipo».</p>
@@ -54,7 +56,7 @@ export default function SwapParts({ unitId, defaultModel, onChanged, refresh }: 
       <button className={btn} disabled={busy}>Marcar para cambiar</button>
     </form>
 
-    {done.length > 0 && <details className="mt-3 text-xs"><summary className="cursor-pointer text-muted">Historial ({done.length})</summary>
+    {(done.length > 0 || !wantAll) && <details className="mt-3 text-xs" onToggle={e => { if ((e.currentTarget as HTMLDetailsElement).open) setWantAll(true); }}><summary className="cursor-pointer text-muted">Historial{items ? ` (${done.length})` : ""}</summary>
       <ul className="mt-1 space-y-1">{done.map(s => <li key={s.id}>{swapKindLabels[s.kind]} para {s.forModel} · {s.status === "installed" ? `instalada ${s.componentCode ?? ""}${s.cost != null ? ` · ${cop(s.cost)}` : ""}` : "cancelada"}
         {s.resolvedAt ? ` · ${when(s.resolvedAt)}` : ""}{s.resolvedBy ? ` · ${s.resolvedBy}` : ""}{s.resolveNote ? ` · ${s.resolveNote}` : ""}</li>)}</ul></details>}
   </section>;
