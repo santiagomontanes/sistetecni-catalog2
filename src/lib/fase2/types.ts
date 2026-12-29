@@ -13,7 +13,18 @@ export type TempChange = { id: string; kind: "tool_installed" | "own_removed"; i
 export type FaultEvent = { action: string; from: string | null; to: string | null; note: string | null; data: Record<string, unknown>; at: string; by: string; station: string | null };
 export type Fault = { id: string; unit_id: string; test_code: string | null; category: string; description: string; severity: Severity; blocking: boolean; possible_solution: string | null;
   parts_needed: string | null; cause: string | null; status: FaultStatus; created_at: string; row_version: number; events: FaultEvent[] };
-export type Alerts = { openFaults: number; criticalFaults: number; faults: { id: string; description: string; status: FaultStatus; severity: Severity }[]; toolsInstalled: number; ownRemoved: number };
+export type Alerts = { openFaults: number; criticalFaults: number; faults: { id: string; description: string; status: FaultStatus; severity: Severity }[]; toolsInstalled: number; ownRemoved: number; swapParts?: SwapPart[] };
+// Pieza de cambio (batería, pantalla, teclado): no detiene el paso 4; su costo entra al instalarla.
+export type SwapKind = "battery" | "screen" | "keyboard";
+export type SwapPart = { id: string; kind: SwapKind; forModel: string; note: string | null; source: "diagnosis" | "configuration"; createdAt: string; by: string | null;
+  status?: "pending" | "installed" | "cancelled"; resolvedAt?: string | null; resolvedBy?: string | null; resolveNote?: string | null; componentCode?: string | null; cost?: number | null; station?: string | null };
+export const swapKindLabels: Record<SwapKind, string> = { battery: "Batería", screen: "Pantalla", keyboard: "Teclado" };
+// Prueba → pieza de cambio que la cubre (igual que erp_swap_kind_for_test en la base).
+export function swapKindForTest(code: string): SwapKind | null {
+  if (["screen", "brightness", "dead_pixels", "screen_lines"].includes(code)) return "screen";
+  if (code === "keyboard") return "keyboard";
+  return code.startsWith("battery") ? "battery" : null;
+}
 export type Fase2Unit = { deviceType: "laptop" | "desktop"; diagnosis: Diagnosis | null; results: CurrentResult[]; tests: TestDefinition[];
   diagnoses: { id: string; kind: string; status: string; power: PowerResult; startedAt: string; closedAt: string | null; note: string | null }[];
   temp: TempChange[]; faults: Fault[]; alerts: Alerts };
@@ -67,7 +78,7 @@ export const locationPurposeLabels: Record<string, string> = { fase2_pending: "P
 export const finishBlockLabels: Record<string, string> = { diagnosis_not_approved: "No tiene un diagnóstico aprobado", diagnosis_in_progress: "Hay un diagnóstico abierto",
   blocking_faults: "Hay averías activas que impiden continuar", corrective_not_verified: "Hay correctivos sin verificar", temp_changes_open: "Hay herramientas o piezas propias por devolver",
   hardware_not_reverified: "Se cambió hardware después del último diagnóstico aprobado: haga la verificación final", no_configuration: "No tiene configuración final: defínala en el producto (paso 1), personalícela en este equipo o asígnelo a un plan",
-  configuration_not_installed: "La RAM o el almacenamiento definitivos no están instalados como en el plan", other_parts_pending: "Faltan otros componentes requeridos (el administrador puede autorizarlo con motivo)",
+  configuration_not_installed: "La RAM o el almacenamiento definitivos no están instalados como en el plan", other_parts_pending: "Faltan otros componentes requeridos que no son piezas de cambio (el administrador puede autorizarlo con motivo)",
   open_faults_need_note: "Quedan averías no bloqueantes: escriba una nota que las documente", destination_required: "Elija la ubicación de destino" };
 
 // Nombre legible de un grupo de piezas: "ram|DDR4|SODIMM|8" → "RAM DDR4 SODIMM 8 GB".
@@ -76,6 +87,8 @@ export function groupName(key: string): string {
   if (kind === "ram") return `RAM ${tech === "?" ? "(tecnología por verificar)" : tech} ${form} ${gb} GB`;
   if (kind === "storage") return `${tech} ${form === "?" ? "(interfaz por verificar)" : form === "M2_SATA" ? "M.2 SATA" : form} ${Number(gb) >= 1000 ? `${Number(gb) / 1000} TB` : `${gb} GB`}`;
   if (kind === "battery") return `Batería ${tech}`;
+  if (kind === "screen") return `Pantalla ${tech}`;
+  if (kind === "keyboard") return `Teclado ${tech}`;
   return key;
 }
 export const cop = (v: number | string | null | undefined) => (v == null ? "—" : `$${Number(v).toLocaleString("es-CO")}`);

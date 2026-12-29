@@ -4,10 +4,11 @@
 // correctivos y cierre. Cada clic se guarda en el servidor (guardado automático); nada se aprueba en bloque.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { callAdminAction } from "@/lib/callAdminAction";
-import { fase2Command, getUnitCost, listTools, planCommand, readFase2Unit } from "@/app/admin/fase2/actions";
+import { fase2Command, getUnitCost, listTools, planCommand, readFase2Unit, swapCommand } from "@/app/admin/fase2/actions";
+import SwapParts from "./SwapParts";
 import HardwareProfilePanel from "./HardwareProfilePanel";
 import EvidencePhotos from "./EvidencePhotos";
-import { cop, faultStatusLabels, powerLabels, resultLabels, severityLabels, type Fase2Unit, type Fault, type PowerResult, type Severity, type TestResult, type Tool, type UpdatedCost } from "@/lib/fase2/types";
+import { cop, faultStatusLabels, powerLabels, resultLabels, severityLabels, swapKindForTest, swapKindLabels, type Fase2Unit, type Fault, type PowerResult, type Severity, type TestResult, type Tool, type UpdatedCost } from "@/lib/fase2/types";
 
 type Part = { id: string; unit_code: string; asset_kind: string; component_attributes?: Record<string, unknown> | null };
 type Place = { id: string; label: string; purposes?: string[] | null };
@@ -50,6 +51,7 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
     return r.data;
   };
   const f2 = (action: string, payload: Record<string, unknown>, ok?: string) => run(fase2Command, action, payload, ok);
+  const markSwap = (kind: string) => run(swapCommand, "swap_add", { unitId, kind }, "Marcada como pieza de cambio: no impide aprobar ni terminar el paso 4.");
 
   const open = data?.diagnosis?.status === "in_progress" ? data.diagnosis : null;
   const final = mode === "final";
@@ -82,6 +84,8 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
       {data.alerts.openFaults > 0 && <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">
         <strong>{data.alerts.openFaults} avería(s) activa(s){data.alerts.criticalFaults ? ` · ${data.alerts.criticalFaults} bloqueante(s)` : ""}</strong>
         <ul className="mt-1 list-disc pl-5">{data.alerts.faults.map(f => <li key={f.id}>{f.description} — {faultStatusLabels[f.status]} ({severityLabels[f.severity]})</li>)}</ul></div>}
+      {(data.alerts.swapParts?.length ?? 0) > 0 && <p role="status" aria-label="Piezas de cambio pendientes" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <strong>Pieza(s) de cambio pendiente(s):</strong> {data.alerts.swapParts!.map(s => `${swapKindLabels[s.kind]} para ${s.forModel}`).join(" · ")}. No impiden el paso 4; instálela(s) cuando llegue(n).</p>}
       {data.alerts.toolsInstalled > 0 && <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">Hay {data.alerts.toolsInstalled} herramienta(s) de prueba instalada(s) en este equipo. Devuélvala(s) antes de cerrar.</p>}
       {msg && <p role={msg.tone === "error" ? "alert" : "status"} className={`rounded-lg px-3 py-2 text-sm ${msg.tone === "error" ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800"}`}>{msg.text}</p>}
 
@@ -101,11 +105,12 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
           {data.diagnosis && <span className="self-center text-sm text-muted">Último{data.diagnosis.kind === "final_verification" ? " (verificación final)" : ""}: {data.diagnosis.status === "approved" ? "aprobado" : data.diagnosis.status === "rejected" ? "pendiente de correctivo" : "cancelado"} · {powerLabels[data.diagnosis.power_result]}</span>}
         </div>}
         {!final && !open && data.diagnosis?.status === "approved" && data.diagnosis.kind !== "final_verification" && (() => {
-          const pending = data.faults.filter(f => f.status !== "solved");
+          const pending = data.faults.filter(f => f.status !== "solved"); const swaps = data.alerts.swapParts?.length ?? 0;
           return <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900" role="status">
             <p className="font-medium">Diagnóstico aprobado. Siguiente paso:</p>
             {pending.length === 0 ? <p>No hay averías pendientes: pase directo al <strong>paso 4 · Configuración final</strong>.</p>
               : <p>Hay {pending.length} avería(s) pendiente(s). Si necesita arreglo, vaya al <strong>paso 3 · Reparación</strong>. Si solo falta un repuesto de quitar y poner (batería, pantalla, teclado), puede seguir configurando en el paso 4 mientras llega.</p>}
+            {swaps > 0 && <p>{swaps} pieza(s) de cambio pendiente(s): no impiden el paso 4.</p>}
             <div className="mt-2 flex flex-wrap gap-2">{pending.length > 0 && goBtn("3", "Ir al paso 3 · Reparación")}{goBtn("4", "Ir al paso 4 · Configuración final")}</div></div>;
         })()}
         {d && !d.mine && <form className="mt-3 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); void f2("diagnosis_start", { unitId, takeover: true, reason: new FormData(e.currentTarget).get("reason") }, "Ahora usted lleva este diagnóstico."); }}>
@@ -157,7 +162,11 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
             <legend className="px-1 text-sm font-semibold">{cat}</legend>
             <ul className="divide-y divide-border">{tests.map(t => { const r = current[t.code]; const res = (r?.result ?? "pending") as TestResult; return <li key={t.code} className="flex flex-wrap items-center gap-2 py-2">
               <span className="min-w-44 flex-1 text-sm">{t.label}{t.required && <span className="ml-1 text-xs text-red-700" title="Obligatoria">*</span>}
-                {r && r.result !== "pending" && <span className={`ml-2 rounded px-1.5 py-0.5 text-xs ${resultTone[res]}`}>{resultLabels[res]}{r.measured_value != null ? ` · ${r.measured_value} ${r.measured_unit ?? ""}` : ""}{r.source !== "manual" ? " · importado" : ""}</span>}</span>
+                {r && r.result !== "pending" && <span className={`ml-2 rounded px-1.5 py-0.5 text-xs ${resultTone[res]}`}>{resultLabels[res]}{r.measured_value != null ? ` · ${r.measured_value} ${r.measured_unit ?? ""}` : ""}{r.source !== "manual" ? " · importado" : ""}</span>}
+                {res === "failed" && swapKindForTest(t.code) && (data.alerts.swapParts?.some(s => s.kind === swapKindForTest(t.code))
+                  ? <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">{swapKindLabels[swapKindForTest(t.code)!]} marcada para cambiar</span>
+                  : <button type="button" disabled={busy} className="ml-2 rounded border border-amber-400 bg-amber-50 px-1.5 py-0.5 text-xs text-amber-900" onClick={() => void markSwap(swapKindForTest(t.code)!)}>
+                      Es solo cambiar la {swapKindLabels[swapKindForTest(t.code)!].toLowerCase()}: marcarla</button>)}</span>
               <div className="flex flex-wrap gap-1" role="group" aria-label={`Resultado de ${t.label}`}>
                 {(["passed", "failed", "unable", "pending"] as TestResult[]).map(v => <button key={v} type="button" aria-pressed={res === v} disabled={busy}
                   className={`rounded px-2 py-1 text-xs ${res === v ? resultTone[v] : "border border-border bg-white"}`}
@@ -183,6 +192,8 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
           </div>
         </div>}
       </div>
+
+      <SwapParts unitId={unitId} refresh={data} onChanged={() => { void load(); onChanged?.(); }} />
 
       <FaultsSection unitId={unitId} faults={data.faults} busy={busy} diagnosisId={d?.id} tests={data.tests} draft={faultDraft} clearDraft={() => setFaultDraft(null)}
         onCreate={p => f2("fault_create", { unitId, ...p }, "Avería registrada.")} onAction={(a, p, ok) => f2(a, p, ok)} />
@@ -253,7 +264,7 @@ function FinishSection({ unitId, places, isAdmin, busy, onFinish }: { unitId: st
   const sorted = [...places].sort((a, b) => Number(!!b.purposes?.includes("ready_for_prep")) - Number(!!a.purposes?.includes("ready_for_prep")));
   return <form className={card} onSubmit={e => { e.preventDefault(); const fd = new FormData(e.currentTarget); void onFinish({ unitId, locationId: fd.get("location") || undefined, reason: fd.get("note") || undefined, authorizePending: fd.get("authorize") === "on" }); }}>
     <h3 className="font-semibold">Terminar configuración final</h3>
-    <p className="mt-1 text-sm text-muted">Exige diagnóstico aprobado, herramientas devueltas, sin averías bloqueantes, RAM y almacenamiento definitivos instalados y verificados, y destino. No publica ni deja el equipo a la venta.</p>
+    <p className="mt-1 text-sm text-muted">Exige diagnóstico aprobado, herramientas devueltas, sin averías bloqueantes, RAM y almacenamiento definitivos instalados y verificados, y destino. Las piezas de cambio pendientes (batería, pantalla, teclado) no lo impiden: quedan como alerta hasta instalarlas. No publica ni deja el equipo a la venta.</p>
     <div className="mt-2 flex flex-wrap gap-2">
       <select name="location" required aria-label="Ubicación de destino" className={field} defaultValue=""><option value="">Ubicación de destino…</option>{sorted.map(p => <option key={p.id} value={p.id}>{p.label}{p.purposes?.includes("ready_for_prep") ? " · listos para alistamiento" : ""}</option>)}</select>
       <input name="note" placeholder="Nota (obligatoria si quedan averías no bloqueantes)" className={`${field} min-w-60 flex-1`} />

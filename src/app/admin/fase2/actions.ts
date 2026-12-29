@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { requireErpPermission } from "@/lib/erpAuth/auth";
 import type { ErpPermission } from "@/lib/erpAuth/types";
-import { finishBlockLabels, type ComponentItem, type Dashboard, type Fase2Unit, type LocatorItem, type PlanList, type PlanSummary, type Tool, type UpdatedCost } from "@/lib/fase2/types";
+import { finishBlockLabels, type ComponentItem, type Dashboard, type Fase2Unit, type LocatorItem, type PlanList, type PlanSummary, type SwapPart, type Tool, type UpdatedCost } from "@/lib/fase2/types";
 
 export type Fase2Result<T> = { ok: true; data: T } | { ok: false; error: string; message: string };
 
@@ -68,6 +68,15 @@ const messages: Record<string, string> = {
   fase2_product_missing: "No encontré ese producto comercial.",
   fase2_override_missing: "Este equipo no tiene una personalización activa.",
   fase2_sale_item_missing: "No encontré ese ítem de venta.",
+  swap_already_pending: "Esa pieza ya está marcada para cambiar en este equipo.",
+  swap_model_required: "Escriba la marca y el modelo del equipo para el que es la pieza.",
+  swap_missing: "No encontré esa pieza de cambio.",
+  swap_not_pending: "Esa pieza de cambio ya se instaló o se canceló.",
+  swap_kind_mismatch: "Esa pieza es de otro tipo (por ejemplo, un teclado en lugar de una pantalla).",
+  swap_component_not_tested: "Esa pieza no está marcada como Funcional. Pruébela antes de instalarla.",
+  swap_model_mismatch: "Esa pieza se registró para otro modelo. Si sabe que es compatible, escriba el motivo y vuelva a instalarla.",
+  workshop_component_missing: "No encontré una pieza con ese código.",
+  workshop_component_unavailable: "Esa pieza no está disponible: ya está instalada, vendida o no está en existencias.",
 };
 
 function failure(error: unknown): Fase2Result<never> {
@@ -104,6 +113,14 @@ export async function planCommand(input: { accessToken: unknown; action: string;
 }
 export async function readFase2Unit(input: { accessToken: unknown; unitId: string }) {
   try { return rpc<Fase2Unit>(input.accessToken, "inventory.read", "erp_fase2_read", { p_unit: uuid.parse(input.unitId) }); } catch (error) { return failure(error); }
+}
+const swapCmd = z.object({ action: z.enum(["swap_add", "swap_cancel", "swap_install"]), payload: z.record(z.unknown()), key: uuid });
+export async function swapCommand(input: { accessToken: unknown; action: string; payload: Record<string, unknown>; key: string }) {
+  try { const p = swapCmd.parse(input); return rpc<Record<string, unknown>>(input.accessToken, "inventory.manage", "erp_swap_command", { p_action: p.action, p_payload: p.payload, p_key: p.key }); }
+  catch (error) { return failure(error); }
+}
+export async function listSwapParts(input: { accessToken: unknown; unitId: string }) {
+  try { return rpc<SwapPart[]>(input.accessToken, "inventory.read", "erp_unit_swap_parts", { p_unit: uuid.parse(input.unitId) }); } catch (error) { return failure(error); }
 }
 export async function listTools(input: { accessToken: unknown }) { return rpc<Tool[]>(input.accessToken, "inventory.read", "erp_fase2_tools", {}); }
 export async function getDashboard(input: { accessToken: unknown; filters: Record<string, string> }) {

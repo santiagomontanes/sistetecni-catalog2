@@ -39,7 +39,7 @@ El Taller tiene 5 pasos: **1 · Recepción**, **2 · Diagnóstico**, **3 · Repa
 ## 3. Pruebas
 1. Marque primero si **enciende**.
 2. Toque el resultado de cada prueba: **Aprobada**, **Falla**, **No se pudo comprobar** o **Pendiente**. Se guarda solo.
-3. **No aplica** es para lo que el equipo no trae de fábrica (por ejemplo, sin lector de tarjetas) y pide una justificación corta. Si falta algo que **debería** estar (batería, teclado), no marque «No aplica»: repórtelo como avería.
+3. **No aplica** es para lo que el equipo no trae de fábrica (por ejemplo, sin lector de tarjetas) y pide una justificación corta. Si falta algo que **debería** estar (batería, teclado), no marque «No aplica»: márquelo como pieza de cambio (ver 4b) o repórtelo como avería.
 4. Si quiere anotar un valor (GB detectados, temperatura, % de salud), abra «Valor medido, método u observación».
 5. Las fotos son opcionales: dentro de cada prueba, avería, correctivo o verificación hay un botón «Foto (opcional)». Nunca bloquean nada.
 
@@ -48,6 +48,15 @@ Toda falla se reporta por separado; no hace falta saber la causa.
 - **Sé solucionarla:** registre la causa, qué hizo, los minutos y el gasto (si hubo). Luego **repita la prueba** y pulse **Verificada: funciona**. Si sigue fallando, pulse **Sigue fallando**.
 - Si necesitó un repuesto del inventario, instálelo en la pestaña **Reparación** (escaneando la pieza): así se descuenta y su costo pasa al equipo una sola vez.
 - **No puedo solucionarla:** use «dejar para el encargado», escriba el motivo y lo que comprobó, y lleve el equipo a la ubicación de **Bodega** o de correctivos (Traslado). Luego siga con otro equipo.
+
+## 4b. Piezas de cambio (batería, pantalla, teclado)
+Si la pieza solo hay que **quitarla y poner otra**, no la reporte como avería bloqueante:
+1. Marque la prueba con **Falla**. Al lado aparece **«Es solo cambiar la … : marcarla»**: púlselo. También puede usar el cuadro **«Piezas de cambio»** (elija la pieza; «Para qué equipo» vacío = este equipo).
+2. Así el diagnóstico **se puede aprobar** aunque esa prueba tenga falla, y la configuración final (paso 4) **se puede terminar** mientras llega la pieza.
+3. La pieza aparece en **Planificación y compras → Piezas que faltan** y como aviso amarillo en la ficha.
+4. Cuando llegue, regístrela en «Registrar repuesto suelto» (con «Para qué equipo» y **Funcional**). Luego, en la ficha del equipo (paso 2, 3, 4 o 5), escanee su código en «Piezas de cambio» y pulse **Instalar pieza**. Su costo pasa al equipo en ese momento, una sola vez, y el equipo **no** vuelve a técnico.
+5. Si la pieza es de otro modelo pero sabe que es compatible, escriba el motivo. Si al final no hace falta cambiarla, use «Ya no se cambia» con el motivo.
+- Si el producto pide batería y el equipo no la tiene, al terminar el paso 4 queda sola como pieza de cambio pendiente.
 
 ## 5. Cerrar el diagnóstico
 - **Aprobar diagnóstico**: el equipo debe encender, tener las pruebas obligatorias aprobadas, ninguna avería bloqueante y nada de pruebas puesto.
@@ -61,6 +70,6 @@ Aquí ya **no se usan piezas de prueba**: se prueba el equipo tal como se va a v
 1. En «Componentes instalados y repuestos», instale o retire las piezas definitivas (RAM, discos), escaneando la pieza reservada.
 2. Anote el sistema y los programas instalados, y llene los controles finales.
 3. Pulse **Iniciar verificación final**: un diagnóstico corto que prueba encendido, arranque, RAM, disco y estabilidad. Al terminar, pulse **Aprobar verificación final**.
-4. Pulse **Terminar configuración final** y elija la ubicación de destino («Listos para alistamiento»). Se puede terminar con la configuración del producto, la personalizada del equipo o la de un plan: el equipo debe tener ya instalado lo que esa configuración pide.
+4. Pulse **Terminar configuración final** y elija la ubicación de destino («Listos para alistamiento»). Se puede terminar con la configuración del producto, la personalizada del equipo o la de un plan: el equipo debe tener ya instalado lo que esa configuración pide (RAM y disco). Las piezas de cambio pendientes no lo impiden.
 
 Esto **no** publica el equipo ni lo deja a la venta. Después sigue el **paso 5 · Diseño y acabado** (skin, limpieza y fotos si el producto no tiene).

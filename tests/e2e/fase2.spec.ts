@@ -213,3 +213,33 @@ test("rentabilidad: costo actualizado congelado al vender y utilidad después de
   await expect(page.getByText(/Utilidad neta/)).toHaveCount(0);
   void sale;
 });
+
+test("pieza de cambio: pantalla mala no impide aprobar y se instala al llegar en el paso 5", async ({ page }) => {
+  const [label] = (await command("qr_batch", { count: 1 })).labels.map((l: { code: string }) => l.code);
+  const unit = (await command("receive", { qrCode: label, locationId: shelf, condition: "good", costCop: "200000", snapshot: snap([{ kind: "ram", capacityGb: 8, generation: "DDR4", formFactor: "SO-DIMM", installation: "soldered" }]) })).unitId;
+  const req: { code: string }[] = await json("/rest/v1/workshop_test_definitions?select=code&active=eq.true&required=eq.true&applies_to=cs.%7Blaptop%7D", "GET");
+  const d = (await f2("diagnosis_start", { unitId: unit })).id;
+  await f2("power", { diagnosisId: d, result: "yes" });
+  await f2("results", { diagnosisId: d, results: req.map(r => ({ test: r.code, result: r.code === "screen" ? "failed" : "passed" })) });
+  await login(page);
+  await page.goto(`${appUrl}/admin/taller?unit=${unit}`);
+  await page.getByRole("tab", { name: /Diagnóstico/ }).click();
+  await page.getByRole("button", { name: /Es solo cambiar la pantalla: marcarla/ }).click();
+  await expect(page.getByText("Pantalla marcada para cambiar")).toBeVisible();
+  await expect(page.getByLabel("Piezas de cambio pendientes")).toContainText(`Pantalla para Lenovo E2E-${run}`);
+  await page.getByRole("button", { name: "Aprobar diagnóstico" }).click();
+  await expect(page.getByText("Diagnóstico aprobado.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/1 pieza\(s\) de cambio pendiente\(s\): no impiden el paso 4/)).toBeVisible();
+  // Llega la pantalla: se registra como repuesto para ese modelo y se instala desde el paso 5, sin volver a técnico.
+  const screen = await command("component_receive", { kind: "screen", locationId: shelf, costCop: "180000", componentCondition: "functional", snapshot: { kind: "screen", notes: "14 HD", forModel: `Lenovo E2E-${run}` } });
+  await page.getByRole("tab", { name: /Diseño y acabado/ }).click();
+  const panel = page.getByRole("region", { name: "Piezas de cambio" });
+  await panel.getByLabel("Código de la pantalla que llegó").fill(screen.unitCode);
+  await panel.getByRole("button", { name: "Instalar pieza" }).click();
+  await expect(panel.getByText("Pantalla instalada en el equipo.")).toBeVisible();
+  await expect(panel.getByText(/0 pendientes/)).toBeVisible();
+  await panel.getByText(/Historial \(1\)/).click();
+  await expect(panel.getByText(new RegExp(`instalada ${screen.unitCode} · \\$180\\.000`))).toBeVisible();
+  const [comp] = await json(`/rest/v1/product_units?select=installed_in_unit_id&unit_code=eq.${screen.unitCode}`, "GET");
+  expect(comp.installed_in_unit_id).toBe(unit);
+});
