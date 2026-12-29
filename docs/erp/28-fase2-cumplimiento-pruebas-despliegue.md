@@ -225,3 +225,31 @@ Pruebas físicas F2‑H1 a H6: pendientes. El propietario decidió desplegar ant
 - Pruebas:
   - SQL 104/104 y migraciones 41/41;
   - E2E 31/31: la prueba «QR impreso…» falló una vez por tiempo y pasó 2/2 al repetirla.
+
+### 7.5 Piezas de cambio: batería, pantalla, teclado (2026-12-29, etapa 3)
+
+- Migración `20261230010000_taller_piezas_de_cambio.sql`:
+  - tabla `unit_swap_parts`, con RLS, sin acceso directo y con una sola pendiente por equipo y tipo;
+  - `erp_swap_command` con tres acciones:
+    - `swap_add`: el modelo, por defecto, es el de la recepción;
+    - `swap_cancel`: con motivo;
+    - `swap_install`: la pieza debe ser del mismo tipo, Funcional y del mismo modelo (o llevar motivo). El costo pasa al equipo una sola vez; no repite controles ni devuelve el equipo a técnico;
+  - una prueba obligatoria con falla cubierta por una pieza de cambio pendiente no impide aprobar el diagnóstico (`erp_fase2_missing_required`);
+  - las piezas de cambio no cuentan para la etapa (`erp_fase2_stage`) ni bloquean «Terminar configuración final». Se guardan en la constancia (`pendingSwaps`). La batería que pide el producto y falta queda como pieza de cambio al terminar;
+  - aparecen en «Piezas que faltan», también en equipos ya terminados, y en las alertas de la ficha. Pantallas y teclados coinciden por «Para qué equipo».
+- Respaldo previo: `~/respaldos-fase2/prod-antes-piezas-cambio-20261229-184409.dump`.
+- Ensayo en una copia restaurada:
+  - aplicada sin errores;
+  - la etapa de los 47 computadores no cambia;
+  - `anon` no ejecuta nada nuevo;
+  - las funciones internas no son de `authenticated`;
+  - RLS activo.
+- Producción:
+  - 90 migraciones registradas, la última es 20261230010000;
+  - 54 unidades y 48 ventas, sin cambios;
+  - Vercel publicó `b142538`;
+  - humo: /, /catalog, /admin/login, /admin/taller (pasos 2 a 5) y /admin/fase2 → 200.
+- Pruebas:
+  - SQL 111/111 y migraciones 43/43;
+  - E2E 31/32: la prueba integral de FASE 1 falló una vez por un elemento encima y pasó 2/2 al repetirla.
+  - La base local `erp_browser` había crecido a 3374 unidades por las corridas del día y hacía lentas las pruebas; se recreó.
