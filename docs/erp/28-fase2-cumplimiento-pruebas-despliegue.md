@@ -201,3 +201,27 @@ Pruebas físicas F2‑H1 a H6: pendientes. El propietario decidió desplegar ant
   - código `887a0e7` publicado por Vercel;
   - humo: /, /catalog, /admin/login, /admin/taller, Ajustes y /admin/rentabilidad → 200.
 - Pruebas: SQL 96/96, migraciones 39/39, E2E de Fase 2 4/4 y de Taller 15/15.
+
+### 7.4 Taller en 5 pasos y configuración final en el producto (2026-12-29)
+
+- **Etapa 1** (código `c81f73c`, sin migración): la configuración final (piezas definitivas, programas, controles y verificación final) pasa a su propio **paso 4**. Diseño y acabado es ahora el **paso 5**.
+- **Etapa 2** (código `ef30ad9`), migración `20261229010000_taller_configuracion_final_producto.sql`:
+  - tablas `product_target_configs`, `unit_target_overrides` e historial inmutable `target_config_events`, con RLS y sin acceso directo;
+  - la configuración final se define en el producto comercial desde la recepción y se puede personalizar por equipo (RAM, disco, batería; con motivo). La RAM virtual es solo un dato comercial;
+  - cálculo automático de piezas que faltan (`erp_needs_for_target`), con el mismo cuerpo que los planes;
+  - las baterías coinciden por modelo normalizado (`erp_model_norm`) usando «Para qué equipo» (`forModel`) del repuesto suelto;
+  - «Registrar repuesto suelto» acepta una cantidad (1–20), y cada pieza recibe su propio código;
+  - `erp_fase2_stage` y «Terminar configuración final» usan la configuración vigente: plan manual, si no la personalización del equipo y si no la del producto.
+- Respaldo previo: `~/respaldos-fase2/prod-antes-configuracion-final-20261229-172020.dump`.
+- Ensayo en una copia restaurada:
+  - aplicada sin errores;
+  - `anon` no ejecuta ninguna función nueva y las internas tampoco son de `authenticated`;
+  - la etapa de los 54 equipos no cambia (53 pendientes de diagnóstico y 1 de verificación final).
+- Producción:
+  - 89 migraciones registradas, la última es 20261229010000;
+  - 54 equipos y 48 ventas, sin cambios;
+  - Vercel publicó `ef30ad9`;
+  - humo: /, /catalog, /admin/login, /admin/taller (pasos 2, 4 y 5) y /admin/fase2 → 200.
+- Pruebas:
+  - SQL 104/104 y migraciones 41/41;
+  - E2E 31/31: la prueba «QR impreso…» falló una vez por tiempo y pasó 2/2 al repetirla.
