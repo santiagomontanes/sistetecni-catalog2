@@ -105,7 +105,7 @@ export default function PlanPage() {
           <td className="text-xs">{u.keep.map(k => `${k.code} (${k.gb} GB)`).join(", ") || "—"}</td><td className="text-xs">{u.remove.map(k => `${k.code} (${k.gb} GB)`).join(", ") || "—"}</td>
           <td className="text-xs">{u.needs.map(n => <div key={n.groupKey}>{groupName(n.groupKey)}{n.compatibilityPending ? " · verificar compatibilidad" : ""}</div>)}{u.needs.length === 0 && u.blocked.length === 0 && "Nada"}{u.blocked.map(b => <div key={b.code} className="font-medium text-red-700">✕ {b.detail}</div>)}{!u.hardware && <div className="text-amber-800">Ficha técnica sin registrar</div>}</td>
           <td className="text-xs">{u.reserved.map(r => <div key={r.id}>{r.code} <button className="underline" disabled={busy} onClick={() => { const reason = window.prompt("Motivo para liberar la reserva"); if (reason) void run("reserve_release", { reservationId: r.id, reason }, "Reserva liberada."); }}>liberar</button></div>)}</td>
-          <td className="text-xs">{u.status === "completed" ? "FASE 2 completada" : stageLabels[u.stage]}</td>
+          <td className="text-xs">{u.status === "completed" ? "Configuración final terminada" : stageLabels[u.stage]}</td>
           <td>{u.status === "planned" && !closed && <button className="text-xs underline" disabled={busy} onClick={() => void run("plan_release_unit", { planId, unitId: u.unitId, reason: "Retirado del plan" }, "Equipo retirado del plan.")}>quitar</button>}</td>
         </tr>)}</tbody></table></div>
       <p className="mt-2 text-xs text-muted">Para instalar: abra el equipo en el Taller («Reparación» o «Componentes») y escanee la pieza reservada; la reserva se consume sola. Después haga la verificación final y cierre la FASE 2.</p>

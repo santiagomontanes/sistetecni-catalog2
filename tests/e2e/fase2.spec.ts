@@ -76,6 +76,14 @@ test("diagnóstico en el Taller: herramienta de prueba, avería con alerta y cor
   await page.getByRole("button", { name: "Verificada: funciona" }).click();
   await expect(page.getByText("Avería solucionada y verificada.")).toBeVisible();
   await page.screenshot({ path: "test-results/fase2-taller.png", fullPage: true });
+  // La verificación final y el cierre viven en el paso 4; con el diagnóstico inicial abierto, el paso 4 lo indica.
+  await expect(page.getByRole("button", { name: "Iniciar verificación final" })).toHaveCount(0);
+  await page.getByRole("tab", { name: /Configuración final/ }).click();
+  await expect(page.getByText(/Hay un diagnóstico inicial abierto/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Terminar configuración final" })).toBeVisible();
+  await expect(page.getByText("Componentes instalados y repuestos")).toBeVisible();
+  await page.getByRole("button", { name: "Ir al paso 2" }).click();
+  await expect(page.getByRole("tab", { name: /Diagnóstico/ })).toHaveAttribute("aria-selected", "true");
   // En pantalla de celular la pestaña no se desborda.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);

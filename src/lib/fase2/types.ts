@@ -61,8 +61,8 @@ export const severityLabels: Record<Severity, string> = { low: "Baja", medium: "
 export const stageLabels: Record<Stage, string> = { diagnosis_pending: "Pendiente de diagnóstico", diagnosis_in_progress: "Diagnóstico en proceso", corrective_pending: "Pendiente de correctivo",
   corrective_in_progress: "Correctivo en proceso", repair_verification_pending: "Pendiente de verificar reparación", config_pending: "Pendiente de definir configuración",
   config_planned: "Configuración planificada", components_pending: "Pendiente de componentes", components_reserved: "Componentes reservados", assembly_in_progress: "Ensamble de hardware en proceso",
-  final_verification_pending: "Pendiente de verificación final", hardware_verified: "Hardware verificado · listo para cerrar", completed: "FASE 2 completada — Listo para alistamiento" };
-export const locationPurposeLabels: Record<string, string> = { fase2_pending: "Pendientes de FASE 2", diagnosis_station: "Estación de pruebas", corrective: "Pendientes de correctivo", warehouse: "Bodega",
+  final_verification_pending: "Pendiente de verificación final", hardware_verified: "Hardware verificado · listo para cerrar", completed: "Configuración final terminada — listo para el paso 5" };
+export const locationPurposeLabels: Record<string, string> = { fase2_pending: "Pendientes de diagnóstico", diagnosis_station: "Estación de pruebas", corrective: "Pendientes de correctivo", warehouse: "Bodega",
   parts_pending: "Pendientes de componentes", verification: "Pendientes de verificación", ready_for_prep: "Listos para alistamiento", tool_storage: "Herramientas de prueba" };
 export const finishBlockLabels: Record<string, string> = { diagnosis_not_approved: "No tiene un diagnóstico aprobado", diagnosis_in_progress: "Hay un diagnóstico abierto",
   blocking_faults: "Hay averías activas que impiden continuar", corrective_not_verified: "Hay correctivos sin verificar", temp_changes_open: "Hay herramientas o piezas propias por devolver",

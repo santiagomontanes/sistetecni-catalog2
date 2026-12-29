@@ -15,7 +15,7 @@
   - `erp_unit_cost_view` (solo con `profitability.view`).
 - **Interfaz**:
   - ficha del Taller, pestaña «Fase 2 · Diagnóstico»: diagnóstico, herramientas, averías, costo y cierre. La alerta de averías aparece arriba de la ficha en todas las pestañas;
-  - Todo vive en un solo sistema, **Taller** (`/admin/taller`), con los pasos 1 Recepción, 2 Diagnóstico, 3 Reparación y 4 Diseño y acabado. En el paso 2, sin ficha abierta, están el panel, el buscador, los planes y compras, las herramientas y los ajustes (`/admin/taller?paso=2&vista=panel|buscar|planes|herramientas|ajustes`);
+  - Todo vive en un solo sistema, **Taller** (`/admin/taller`), con los pasos 1 Recepción, 2 Diagnóstico, 3 Reparación (solo si hace falta), 4 Configuración final (piezas definitivas, programas, controles, verificación final y cierre) y 5 Diseño y acabado. En el paso 2, sin ficha abierta, están el panel, el buscador, los planes y compras, las herramientas y los ajustes (`/admin/taller?paso=2&vista=panel|buscar|planes|herramientas|ajustes`);
   - `/admin/taller/plan/[id]`: plan por lote o individual;
   - las direcciones antiguas `/admin/fase2` y `/admin/fase2/plan/[id]` redirigen a las nuevas (unificación del 2026-12-26).
 - **Reutilizado sin duplicar**:

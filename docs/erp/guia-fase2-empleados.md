@@ -1,4 +1,9 @@
-# Guía rápida · FASE 2 (diagnóstico) para empleados
+# Guía rápida · Taller: diagnóstico y configuración final para empleados
+
+El Taller tiene 5 pasos: **1 · Recepción**, **2 · Diagnóstico**, **3 · Reparación** (solo si hace falta), **4 · Configuración final** y **5 · Diseño y acabado**.
+- Si el diagnóstico pasa, el equipo va directo del paso 2 al 4.
+- Si necesita arreglo, va al paso 3.
+- Si solo falta un repuesto de quitar y poner (batería, pantalla, teclado), puede seguir configurando en el paso 4 mientras llega.
 
 **Antes de empezar:** vincule el celular con el computador de su estación (Taller → «Celular y estación»). Así cada acción queda con su estación.
 
@@ -35,12 +40,16 @@ Toda falla se reporta por separado; no hace falta saber la causa.
 
 ## 5. Cerrar el diagnóstico
 - **Aprobar diagnóstico**: el equipo debe encender, tener las pruebas obligatorias aprobadas, ninguna avería bloqueante y nada de pruebas puesto.
+  Al aprobar, la ficha le indica el siguiente paso:
+  - sin averías pendientes → **paso 4**;
+  - con averías → **paso 3**.
 - **Dejar pendiente de correctivo**: cuando no se pudo arreglar.
 
-## 6. Instalar la configuración definitiva
-Cuando el encargado tenga el plan:
-1. Retire o instale las piezas en **Reparación** o en **Componentes**, escaneando la pieza reservada.
-2. Haga una **Verificación final**: un diagnóstico corto que prueba encendido, arranque, RAM, disco y estabilidad.
-3. Pulse **Finalizar FASE 2** y elija la ubicación de destino («Listos para alistamiento»).
+## 6. Paso 4 · Configuración final
+Aquí ya **no se usan piezas de prueba**: se prueba el equipo tal como se va a vender.
+1. En «Componentes instalados y repuestos», instale o retire las piezas definitivas (RAM, discos), escaneando la pieza reservada.
+2. Anote el sistema y los programas instalados, y llene los controles finales.
+3. Pulse **Iniciar verificación final**: un diagnóstico corto que prueba encendido, arranque, RAM, disco y estabilidad. Al terminar, pulse **Aprobar verificación final**.
+4. Pulse **Terminar configuración final** y elija la ubicación de destino («Listos para alistamiento»).
 
-Esto **no** publica el equipo ni lo deja a la venta.
+Esto **no** publica el equipo ni lo deja a la venta. Después sigue el **paso 5 · Diseño y acabado** (skin, limpieza y fotos si el producto no tiene).

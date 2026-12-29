@@ -77,7 +77,7 @@ function DashboardView({ locations }: { locations: WorkshopLocation[] }) {
     ["Pendientes de correctivo", st("corrective_pending") + st("corrective_in_progress")], ["Correctivos realizados", d.correctivesDone], ["Por verificar reparación", st("repair_verification_pending")],
     ["Sin configuración definida", st("config_pending")], ["Configuración planificada", st("config_planned")], ["Pendientes de componentes", st("components_pending")],
     ["Listos para instalar", st("components_reserved")], ["Ensamble en proceso", st("assembly_in_progress")], ["Pendientes de verificación final", st("final_verification_pending") + st("hardware_verified")],
-    ["FASE 2 completada", st("completed")], ["Herramientas", `${d.toolsTotal - d.toolsInstalled} libres / ${d.toolsTotal}`], ["Herramientas instaladas", d.toolsInstalled],
+    ["Configuración final terminada", st("completed")], ["Herramientas", `${d.toolsTotal - d.toolsInstalled} libres / ${d.toolsTotal}`], ["Herramientas instaladas", d.toolsInstalled],
     ["Sin devolver (+12 h)", d.toolsOverdue], ["Herramientas defectuosas", d.toolsDefective], ["Planes abiertos", d.plansOpen],
     ["Solicitudes de compra", Object.values(d.requests).reduce((a, b) => a + b, 0)], ...(d.capitalPendingApproval != null ? [["Capital pendiente de aprobación", cop(d.capitalPendingApproval)] as [string, string]] : []),
   ];

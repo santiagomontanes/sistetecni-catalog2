@@ -181,6 +181,8 @@ test("recepción persistida: controles incompletos impiden disponibilidad y reti
   await page.getByLabel("Fase de trabajo").selectOption("ready");
   await page.getByRole("button", { name: "Cambiar fase", exact: true }).click();
   await expect(page.locator('p[role="alert"]')).toContainText("Asocie primero el producto");
+  // Las piezas definitivas se instalan y retiran en el paso 4 · Configuración final.
+  await page.getByRole("tab", { name: /Configuración final/ }).click();
   const remove = page.locator("form").filter({ has: page.getByRole("button", { name: "Retirar", exact: true }) });
   await remove.getByLabel("Destino componente").selectOption(location.id);
   await remove.getByLabel("Estado componente retirado").selectOption("functional");

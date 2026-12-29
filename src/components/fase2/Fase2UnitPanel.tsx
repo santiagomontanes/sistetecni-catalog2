@@ -20,7 +20,10 @@ const resultTone: Record<TestResult, string> = { passed: "bg-emerald-600 text-wh
 const toolLabel = (t: { code: string; kind: string; attrs: Record<string, unknown> }) =>
   `${t.code} · ${t.kind === "ram" ? `RAM ${t.attrs.generation ?? ""} ${t.attrs.capacityGb ?? "?"} GB` : t.kind === "storage" ? `${t.attrs.technology ?? ""} ${t.attrs.interface ?? ""} ${t.attrs.capacityGb ?? "?"} GB` : t.kind}`;
 
-export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChanged }: { unitId: string; parts: Part[]; places: Place[]; isAdmin: boolean; onChanged?: () => void }) {
+// mode «diagnosis» (paso 2): diagnóstico inicial, ficha técnica y averías. mode «final» (paso 4): verificación final con las
+// piezas definitivas puestas y cierre hacia el paso 5. Ambos usan el mismo diagnóstico de la base (kind diagnosis/final_verification).
+export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChanged, mode = "diagnosis", onGoTo }: { unitId: string; parts: Part[]; places: Place[]; isAdmin: boolean; onChanged?: () => void;
+  mode?: "diagnosis" | "final"; onGoTo?: (paso: string) => void }) {
   const [data, setData] = useState<Fase2Unit | null>(null);
   const [tools, setTools] = useState<Tool[]>([]);
   const [cost, setCost] = useState<UpdatedCost | null>(null);
@@ -48,7 +51,12 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
   };
   const f2 = (action: string, payload: Record<string, unknown>, ok?: string) => run(fase2Command, action, payload, ok);
 
-  const d = data?.diagnosis?.status === "in_progress" ? data.diagnosis : null;
+  const open = data?.diagnosis?.status === "in_progress" ? data.diagnosis : null;
+  const final = mode === "final";
+  // Un diagnóstico abierto del otro tipo se continúa en su propio paso.
+  const elsewhere = open && (open.kind === "final_verification") !== final ? open : null;
+  const d = elsewhere ? null : open;
+  const goBtn = (paso: string, label: string) => onGoTo && <button type="button" className={btn} onClick={() => onGoTo(paso)}>{label}</button>;
   const current = useMemo(() => Object.fromEntries((data?.results ?? []).map(r => [r.test_code, r])), [data]);
   const counts = useMemo(() => {
     const c = { passed: 0, failed: 0, pending: 0, not_applicable: 0, unable: 0 } as Record<TestResult, number>;
@@ -77,18 +85,29 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
       {data.alerts.toolsInstalled > 0 && <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">Hay {data.alerts.toolsInstalled} herramienta(s) de prueba instalada(s) en este equipo. Devuélvala(s) antes de cerrar.</p>}
       {msg && <p role={msg.tone === "error" ? "alert" : "status"} className={`rounded-lg px-3 py-2 text-sm ${msg.tone === "error" ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800"}`}>{msg.text}</p>}
 
-      <HardwareProfilePanel unitId={unitId} isAdmin={isAdmin} />
+      {!final && <HardwareProfilePanel unitId={unitId} isAdmin={isAdmin} />}
 
       <div className={card}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold">Diagnóstico técnico {d?.kind === "final_verification" ? "· verificación final" : ""}</h3>
+          <h3 className="font-semibold">{final ? "Verificación final (con las piezas definitivas)" : "Diagnóstico técnico"}</h3>
           {d && <span className="text-xs text-muted">Responsable: {d.holder}{d.station ? ` · ${d.station}` : ""} · desde {new Date(d.started_at).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" })}</span>}
         </div>
-        {!d && <div className="mt-3 flex flex-wrap gap-2">
-          <button className={primary} disabled={busy} onClick={() => void f2("diagnosis_start", { unitId }, "Diagnóstico iniciado.")}>Iniciar diagnóstico</button>
-          <button className={btn} disabled={busy} onClick={() => void f2("diagnosis_start", { unitId, kind: "final_verification" }, "Verificación final iniciada.")}>Verificación final (después de instalar)</button>
-          {data.diagnosis && <span className="self-center text-sm text-muted">Último: {data.diagnosis.status === "approved" ? "aprobado" : data.diagnosis.status === "rejected" ? "pendiente de correctivo" : "cancelado"} · {powerLabels[data.diagnosis.power_result]}</span>}
+        {elsewhere && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900">
+          {final ? "Hay un diagnóstico inicial abierto: termínelo en el paso 2 antes de la verificación final." : "Hay una verificación final abierta: continúela en el paso 4 · Configuración final."}
+          {goBtn(final ? "2" : "4", final ? "Ir al paso 2" : "Ir al paso 4")}</div>}
+        {!open && <div className="mt-3 flex flex-wrap gap-2">
+          {final ? <button className={primary} disabled={busy} onClick={() => void f2("diagnosis_start", { unitId, kind: "final_verification" }, "Verificación final iniciada.")}>Iniciar verificación final</button>
+            : <button className={primary} disabled={busy} onClick={() => void f2("diagnosis_start", { unitId }, "Diagnóstico iniciado.")}>Iniciar diagnóstico</button>}
+          {data.diagnosis && <span className="self-center text-sm text-muted">Último{data.diagnosis.kind === "final_verification" ? " (verificación final)" : ""}: {data.diagnosis.status === "approved" ? "aprobado" : data.diagnosis.status === "rejected" ? "pendiente de correctivo" : "cancelado"} · {powerLabels[data.diagnosis.power_result]}</span>}
         </div>}
+        {!final && !open && data.diagnosis?.status === "approved" && data.diagnosis.kind !== "final_verification" && (() => {
+          const pending = data.faults.filter(f => f.status !== "solved");
+          return <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900" role="status">
+            <p className="font-medium">Diagnóstico aprobado. Siguiente paso:</p>
+            {pending.length === 0 ? <p>No hay averías pendientes: pase directo al <strong>paso 4 · Configuración final</strong>.</p>
+              : <p>Hay {pending.length} avería(s) pendiente(s). Si necesita arreglo, vaya al <strong>paso 3 · Reparación</strong>. Si solo falta un repuesto de quitar y poner (batería, pantalla, teclado), puede seguir configurando en el paso 4 mientras llega.</p>}
+            <div className="mt-2 flex flex-wrap gap-2">{pending.length > 0 && goBtn("3", "Ir al paso 3 · Reparación")}{goBtn("4", "Ir al paso 4 · Configuración final")}</div></div>;
+        })()}
         {d && !d.mine && <form className="mt-3 flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); void f2("diagnosis_start", { unitId, takeover: true, reason: new FormData(e.currentTarget).get("reason") }, "Ahora usted lleva este diagnóstico."); }}>
           <p className="basis-full text-sm text-amber-900">Este diagnóstico lo lleva {d.holder}. Para continuarlo, tómelo indicando el motivo.</p>
           <input name="reason" required minLength={3} placeholder="Motivo (ej.: terminó turno)" className={field} /><button className={btn} disabled={busy}>Tomar diagnóstico</button>
@@ -158,7 +177,7 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
             </li>; })}</ul></fieldset>)}
 
           <div className="flex flex-wrap gap-2 border-t border-border pt-3">
-            <button className={primary} disabled={busy} onClick={() => void f2("diagnosis_close", { diagnosisId: d.id, outcome: "approved" }, d.kind === "final_verification" ? "Hardware verificado." : "Diagnóstico aprobado.")}>Aprobar diagnóstico</button>
+            <button className={primary} disabled={busy} onClick={() => void f2("diagnosis_close", { diagnosisId: d.id, outcome: "approved" }, d.kind === "final_verification" ? "Hardware verificado." : "Diagnóstico aprobado.")}>{final ? "Aprobar verificación final" : "Aprobar diagnóstico"}</button>
             <button className={btn} disabled={busy} onClick={() => { const note = window.prompt("Nota (opcional): por qué queda pendiente de correctivo") ?? undefined; void f2("diagnosis_close", { diagnosisId: d.id, outcome: "rejected", note }, "Queda pendiente de correctivo. Puede seguir con otro equipo."); }}>Dejar pendiente de correctivo</button>
             <button className={btn} disabled={busy} onClick={() => { const note = window.prompt("Motivo para cancelar este diagnóstico"); if (note) void f2("diagnosis_close", { diagnosisId: d.id, outcome: "cancelled", note }, "Diagnóstico cancelado."); }}>Cancelar diagnóstico</button>
           </div>
@@ -175,7 +194,7 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
           <div><dt className="text-muted">= Actualizado</dt><dd className="font-semibold">{cost.updated == null ? "pendiente" : cop(cost.updated)}</dd></div></dl>
         <p className="mt-1 text-xs text-muted">Las herramientas de prueba no suman costo. El envío y la comisión de Interrapidísimo son de la venta, no del equipo.</p></div>}
 
-      <FinishSection unitId={unitId} places={places} isAdmin={isAdmin} busy={busy} onFinish={p => run(planCommand, "fase2_finish", p, "FASE 2 completada — Listo para alistamiento.")} />
+      {final && <FinishSection unitId={unitId} places={places} isAdmin={isAdmin} busy={busy} onFinish={p => run(planCommand, "fase2_finish", p, "Configuración final completada — listo para el paso 5.")} />}
     </section>
   );
 }
@@ -233,13 +252,13 @@ function FaultsSection({ unitId, faults, busy, diagnosisId, tests, draft, clearD
 function FinishSection({ unitId, places, isAdmin, busy, onFinish }: { unitId: string; places: Place[]; isAdmin: boolean; busy: boolean; onFinish: (p: Record<string, unknown>) => Promise<unknown> }) {
   const sorted = [...places].sort((a, b) => Number(!!b.purposes?.includes("ready_for_prep")) - Number(!!a.purposes?.includes("ready_for_prep")));
   return <form className={card} onSubmit={e => { e.preventDefault(); const fd = new FormData(e.currentTarget); void onFinish({ unitId, locationId: fd.get("location") || undefined, reason: fd.get("note") || undefined, authorizePending: fd.get("authorize") === "on" }); }}>
-    <h3 className="font-semibold">Finalizar FASE 2</h3>
+    <h3 className="font-semibold">Terminar configuración final</h3>
     <p className="mt-1 text-sm text-muted">Exige diagnóstico aprobado, herramientas devueltas, sin averías bloqueantes, RAM y almacenamiento definitivos instalados y verificados, y destino. No publica ni deja el equipo a la venta.</p>
     <div className="mt-2 flex flex-wrap gap-2">
       <select name="location" required aria-label="Ubicación de destino" className={field} defaultValue=""><option value="">Ubicación de destino…</option>{sorted.map(p => <option key={p.id} value={p.id}>{p.label}{p.purposes?.includes("ready_for_prep") ? " · listos para alistamiento" : ""}</option>)}</select>
       <input name="note" placeholder="Nota (obligatoria si quedan averías no bloqueantes)" className={`${field} min-w-60 flex-1`} />
       {isAdmin && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="authorize" /> Autorizo otros componentes pendientes (con la nota como motivo)</label>}
-      <button className={primary} disabled={busy}>Finalizar FASE 2</button>
+      <button className={primary} disabled={busy}>Terminar configuración final</button>
     </div>
   </form>;
 }
