@@ -253,3 +253,10 @@ Pruebas físicas F2‑H1 a H6: pendientes. El propietario decidió desplegar ant
   - SQL 111/111 y migraciones 43/43;
   - E2E 31/32: la prueba integral de FASE 1 falló una vez por un elemento encima y pasó 2/2 al repetirla.
   - La base local `erp_browser` había crecido a 3374 unidades por las corridas del día y hacía lentas las pruebas; se recreó.
+
+### 7.6 «Para qué equipo» solo en piezas de un modelo (2026-12-29)
+
+- Solo cambia la pantalla, sin migración. En «Registrar repuesto suelto», el campo «Para qué equipo» aparece solo para batería, pantalla y teclado.
+- La RAM y los discos no van atados a un equipo: se cuentan por sus características y sirven a cualquier equipo compatible. Así ya funcionaba el cálculo.
+- Vercel publicó `191a3da`. Humo: /, /catalog, /admin/login y /admin/taller (pasos 2 y 4) → 200.
+- Pruebas: E2E de Taller y FASE 1 18/18. Hay una nueva comprobación: con RAM o disco el campo no aparece.
