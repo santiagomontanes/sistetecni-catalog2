@@ -403,6 +403,11 @@ test("Repuesto suelto: 3 baterías iguales para un modelo en un solo registro", 
   const model = `Lenovo T440 ${tag}`;
   await login(page);
   await page.getByText("Registrar repuesto suelto", { exact: true }).click();
+  // RAM y discos no van atados a un equipo: no piden «Para qué equipo».
+  await page.getByLabel("Tipo repuesto").selectOption("ram");
+  await expect(page.getByLabel("Para qué equipo (marca y modelo)")).toHaveCount(0);
+  await page.getByLabel("Tipo repuesto").selectOption("storage");
+  await expect(page.getByLabel("Para qué equipo (marca y modelo)")).toHaveCount(0);
   await page.getByLabel("Tipo repuesto").selectOption("battery");
   await page.getByLabel("Descripción de la pieza").fill("Batería original 6 celdas");
   await page.getByLabel("Para qué equipo (marca y modelo)").fill(model);

@@ -14,7 +14,9 @@ El Taller tiene 5 pasos: **1 · Recepción**, **2 · Diagnóstico**, **3 · Repa
 - Con eso, el sistema calcula solo qué piezas le faltan a cada equipo de ese producto. Lo muestra en la ficha del equipo («Configuración final de este equipo») y en **Taller → 2 · Diagnóstico → Planificación y compras** («Piezas que faltan»), con lo que hay libre en bodega y lo que falta comprar.
 - **Pedido del cliente:** en la ficha del equipo, «Personalizar para este equipo», escriba lo que pide y el motivo. Solo se cambia RAM, disco y batería; el procesador y la gráfica de un portátil no.
 - Las fotos del producto no se suben en la recepción: van en el paso 5 o en Productos.
-- **Repuestos que llegan (por ejemplo, 3 baterías):** Taller → «Registrar repuesto suelto». Elija el tipo, escriba en **«Para qué equipo»** la marca y el modelo (escójalo de la lista para que coincida), ponga la **cantidad**, el costo de cada una y márquelas **Funcional** si ya se probaron. Cada una queda con su propio código (STUB-…). Solo las piezas «Funcional» cuentan como disponibles en «Piezas que faltan».
+- **Repuestos que llegan:** Taller → «Registrar repuesto suelto». Elija el tipo, ponga la **cantidad**, el costo de cada una y márquelas **Funcional** si ya se probaron. Cada una queda con su propio código (STUM-…, STUD-…, STUB-…). Solo las piezas «Funcional» cuentan como disponibles en «Piezas que faltan».
+  - **RAM y discos** (por ejemplo, un lote de 10 DDR3L de 8 GB): no van atados a ningún equipo. Se cuentan por sus características y se instalan en el que las necesite.
+  - **Batería, pantalla y teclado** son de un modelo. Para ellos aparece **«Para qué equipo»**: escriba la marca y el modelo (escójalo de la lista para que coincida).
 
 **Antes de empezar:** vincule el celular con el computador de su estación (Taller → «Celular y estación»). Así cada acción queda con su estación.
 
