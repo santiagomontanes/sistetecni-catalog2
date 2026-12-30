@@ -284,3 +284,19 @@ Pruebas físicas F2‑H1 a H6: pendientes. El propietario decidió desplegar ant
   - Vercel publicó `d64cfc2`;
   - humo: /, /catalog, /admin/login, /admin/productos, /admin/taller (pasos 2 a 5 y Planificación) y /admin/fase2 → 200.
 - Pruebas: SQL 117/117, migraciones 45/45 y E2E 33/33.
+
+### 7.8 Correcciones de la recepción: tipo de equipo, estados, marcas y modelos, hoja de vida (2026-12-30)
+- Migraciones:
+  - `20270101010000_recepcion_tipo_equipo_hoja_vida`: tipo de equipo (portátil/torre) en la recepción y en la corrección; estado físico Nuevo/Bueno/Regular/Malo; `erp_unit_lifecycle` (hoja de vida; el costo solo con permiso de rentabilidad).
+  - `20270101020000_catalogo_marcas_modelos`: tablas `equipment_brands`, `equipment_models` y `equipment_catalog_events` (inmutable); `erp_equipment_catalog` y `erp_equipment_catalog_command` (solo el administrador agrega, corrige o quita del menú); `erp_known_models` incluye los modelos de la lista.
+- Pantallas:
+  - recepción con menús de marca y modelo, autorrelleno de tipo y pantalla, tipo de equipo, batería Sí/No y disco soldado/integrado solo con capacidad (32 y 64 GB);
+  - el producto creado en la recepción pide la RAM (física y virtual) y el disco de venta;
+  - «Ver hoja de vida» en Inventario y en la ficha del Taller; «Marcas y modelos» en Taller → Diagnóstico → Ajustes.
+- Respaldo previo: `~/respaldos-fase2/antes-recepcion-correcciones-20261230.dump`.
+- Ensayo en una copia restaurada: aplicada sin errores; 21 marcas genéricas y 3 modelos tomados de las recepciones; la hoja de vida responde con quien recibió y 10 eventos en la unidad probada.
+- Producción:
+  - 93 migraciones registradas, la última es 20270101020000; 21 marcas;
+  - Vercel publicó `39b0400`;
+  - humo: /, /catalog, /admin/login, /admin/taller (y Ajustes), /admin/inventario y /admin/productos → 200.
+- Pruebas: SQL 127/127, migraciones 49/49 y E2E 35/35.
