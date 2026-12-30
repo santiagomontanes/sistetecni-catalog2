@@ -260,3 +260,27 @@ Pruebas físicas F2‑H1 a H6: pendientes. El propietario decidió desplegar ant
 - La RAM y los discos no van atados a un equipo: se cuentan por sus características y sirven a cualquier equipo compatible. Así ya funcionaba el cálculo.
 - Vercel publicó `191a3da`. Humo: /, /catalog, /admin/login y /admin/taller (pasos 2 y 4) → 200.
 - Pruebas: E2E de Taller y FASE 1 18/18. Hay una nueva comprobación: con RAM o disco el campo no aparece.
+
+### 7.7 Un solo camino para las piezas de cambio, bloqueo de venta, compras desde faltantes y configuración en Productos (2026-12-29)
+
+- Migración `20261231010000_taller_piezas_unificadas_venta.sql`:
+  - **Un solo camino.** Al marcar «cambiar» una batería, pantalla o teclado en «Verificar las piezas de la recepción» se crea la pieza de cambio (disparador `erp_part_review_sync_swap`).
+    - Resolverla en Reparación («cambiada») la deja instalada. «Ya no se cambia» deja la revisión confirmada.
+    - Al instalarla desde «Piezas de cambio», la revisión queda «cambiada» y la pieza vieja registrada sale del equipo hacia la ubicación indicada, como defectuosa y con su costo revertido si lo tenía.
+  - **Bloqueo de venta.** `erp_workshop_pending_parts` también cuenta las piezas de cambio pendientes, una sola vez si vienen de la revisión. El equipo no se puede dejar disponible, reservar ni vender. El paso 4 sigue sin bloquearse.
+  - **Compras.** `erp_auto_needs` devuelve las solicitudes de compra sin plan.
+- Pantallas:
+  - botón «Crear solicitud de compra con lo que falta comprar» y su lista en «Piezas que faltan» (componente compartido con el plan);
+  - configuración final editable en Productos → Editar;
+  - al instalar una pieza de cambio se pide la ubicación de la pieza vieja.
+- Respaldo previo: `~/respaldos-fase2/prod-antes-piezas-unificadas-20261229-194529.dump`.
+- Ensayo en una copia restaurada:
+  - aplicada sin errores;
+  - no había revisiones «cambiar» que convertir ni equipos disponibles que quedaran bloqueados;
+  - `anon` no ejecuta nada nuevo.
+- Producción:
+  - 91 migraciones registradas, la última es 20261231010000;
+  - 54 unidades y 48 ventas, sin cambios; etapas sin cambios (46 pendientes de diagnóstico y 1 de verificación final);
+  - Vercel publicó `d64cfc2`;
+  - humo: /, /catalog, /admin/login, /admin/productos, /admin/taller (pasos 2 a 5 y Planificación) y /admin/fase2 → 200.
+- Pruebas: SQL 117/117, migraciones 45/45 y E2E 33/33.
