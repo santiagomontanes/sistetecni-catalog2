@@ -8,7 +8,7 @@ import ReceptionCommercial, { type Commercial } from "./ReceptionCommercial";
 import ReceptionPhotos from "./ReceptionPhotos";
 import { locationChoices } from "@/lib/workshop/locations";
 import Pick from "@/components/workshop/Pick";
-import { capacityLabel, pendingWorkPresets, screenInchOptions, screenTypeOptions } from "@/lib/workshop/presets";
+import { capacityLabel, deviceTypeOptions, pendingWorkPresets, physicalOptions, screenInchOptions, screenTypeOptions } from "@/lib/workshop/presets";
 import { partKinds, partKindNames, type PartKind } from "@/lib/workshop/partKinds";
 import CpuPicker, { cpuLabel, type CpuValue } from "./CpuPicker";
 import { PartRow, cleanPart, type Part } from "./ReceptionParts";
@@ -35,9 +35,12 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
   const text = (k: string) => (typeof t[k] === "string" ? (t[k] as string) : "");
   const [f, setF] = useState({
     lot: template?.lotId ?? "", brand: text("brand"), model: text("model"), serial: "", source: text("source"), cost: template?.costCop ?? "", existing: "",
-    physical: "unknown", condition: "good", needsSkin: "unchecked", powersOn: "unchecked", screenStatus: "unchecked", video: "unchecked",
-    screenType: text("screenType") || "unknown", screenNotes: text("screenNotes"), faults: "", charger: "unchecked", hasBattery: "unchecked", location: template?.locationId ?? "", notes: "",
+    physical: "", condition: "good", needsSkin: "unchecked", powersOn: "unchecked", screenStatus: "unchecked", video: "unchecked",
+    deviceType: text("deviceType") || (text("screenType") === "external" ? "desktop" : text("screenType") ? "laptop" : ""),
+    screenType: text("screenType") || "unknown", screenNotes: text("screenNotes"), faults: "", charger: "unchecked",
+    hasBattery: Array.isArray(t.components) && (t.components as { kind?: string }[]).some(c => c?.kind === "battery") ? "yes" : text("hasBattery") === "no" ? "no" : "", location: template?.locationId ?? "", notes: "",
   });
+  const desktop = f.deviceType === "desktop";
   const set = (k: keyof typeof f) => (v: string) => setF(x => ({ ...x, [k]: v }));
   const [inches, setInches] = useState<number | null>(typeof t.screenInches === "number" ? t.screenInches : null);
   const [cpu, setCpu] = useState<CpuValue | undefined>(t.cpu && typeof t.cpu === "object" ? (t.cpu as CpuValue) : undefined);
@@ -65,7 +68,9 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
       if (d && !d.mine) setDraft({ state: "blocked", version: null, owner: d.ownerName, expiresAt: d.expiresAt, physical: !!d.physical });
       else if (d?.payload) {
         const p = d.payload as Partial<typeof state>;
-        if (p.f) setF(x => ({ ...x, ...p.f })); if (p.inches !== undefined) setInches(p.inches); if (p.cpu) setCpu(p.cpu);
+        // Borradores viejos: «Pendiente» ya no es opción en estado físico ni batería; se vuelve a elegir.
+        if (p.f) setF(x => { const v = { ...x, ...p.f }; return { ...v, physical: ["unknown", "perfect"].includes(v.physical) ? "" : v.physical, hasBattery: v.hasBattery === "unchecked" ? "" : v.hasBattery,
+          deviceType: v.deviceType || (v.screenType === "external" ? "desktop" : "") }; }); if (p.inches !== undefined) setInches(p.inches); if (p.cpu) setCpu(p.cpu);
         if (Array.isArray(p.parts)) setParts(p.parts.map(x => ({ ...x, _k: nextKey++ })));
         setNoRam(!!p.noRam); setNoStorage(!!p.noStorage); setWork(p.work ?? []); setOtherWork(p.otherWork ?? ""); setCostPending(!!p.costPending); if (p.commercial) setCommercial(p.commercial); setPhysical(!!d.physical);
         versionRef.current = d.version; setDraft({ state: "saved", version: d.version, savedAt: d.updatedAt, message: "Se recuperó su borrador." });
@@ -158,13 +163,14 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
   const lotName = lots.find(l => l.id === f.lot)?.lot_number;
 
   function submit() {
+    if (!f.deviceType || !f.physical || (!desktop && !f.hasBattery)) { document.getElementById(!f.deviceType || !f.physical ? "paso-identificacion" : "paso-bateria")?.scrollIntoView(); return; }
     if (!f.existing && !costPending && !/^\d{1,15}$/.test(f.cost)) { setCostError("Escriba el costo de adquisición en pesos enteros o marque «Costo pendiente» (0 solo si fue donación)."); document.getElementById("paso-identificacion")?.scrollIntoView(); return; }
     setCostError("");
     void onReceive({
       qrCode: qr, locationId: f.location, condition: f.condition, ...(f.lot ? { lotId: f.lot } : {}), ...(commercial.mode !== "none" ? { productId: commercial.productId } : {}), ...(costPending ? { costPending: true } : f.cost ? { costCop: f.cost } : {}), ...(f.existing ? { existingUnitId: f.existing } : {}),
       snapshot: {
-        brand: f.brand, model: f.model, serial: f.serial, source: f.source, physical: f.physical, screenInches: inches, screenType: f.screenType, screenNotes: f.screenNotes,
-        powersOn: f.powersOn, video: f.video, screenStatus: f.screenStatus, faults: f.faults, needsSkin: f.needsSkin, hasBattery: f.hasBattery, chargerReceived: f.charger, apparentBattery: "",
+        brand: f.brand, model: f.model, serial: f.serial, source: f.source, physical: f.physical, deviceType: f.deviceType, screenInches: desktop ? null : inches, screenType: desktop ? "external" : f.screenType, screenNotes: f.screenNotes,
+        powersOn: f.powersOn, video: f.video, screenStatus: f.screenStatus, faults: f.faults, needsSkin: f.needsSkin, hasBattery: desktop ? "no" : f.hasBattery, chargerReceived: f.charger, apparentBattery: "",
         ...(cpu ? { cpu } : {}), ...(noRam && !ram.length ? { noRam: true } : {}), ...(noStorage && !disks.length ? { noStorage: true } : {}),
         pendingWork: allWork, components: parts.map(cleanPart), notes: f.notes,
         ...(station ? { station } : {}),
@@ -183,6 +189,8 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
     <fieldset disabled={disabled || draft.state === "blocked" || !loaded} className="space-y-4">
       <section className={sectionClass}><Step n={1} id="identificacion" title="Identificación y compra" hint="El STU es la identidad del equipo; el serial del fabricante es un dato más." /><div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm font-medium sm:col-span-2">Lote de compra<select name="lot" className={inputClass} value={f.lot} onChange={e => set("lot")(e.target.value)}><option value="">Compra individual (sin lote)</option>{lots.map(l => <option key={l.id} value={l.id}>{l.lot_number}{l.supplier_name ? ` · ${l.supplier_name}` : ""} · {l.received}/{l.expected} recibidos</option>)}</select><span className="mt-1 block text-xs font-normal text-slate-500">Si la etiqueta se imprimió para un lote, el equipo queda en ese lote aunque no lo elija.</span></label>
+        <label className="text-sm font-medium">Tipo de equipo<select name="deviceType" required aria-label="Tipo de equipo" className={inputClass} value={f.deviceType} onChange={e => { const v = e.target.value; setF(x => ({ ...x, deviceType: v, screenType: v === "desktop" ? "external" : x.screenType === "external" ? "unknown" : x.screenType })); if (v === "desktop") { setInches(null); setParts(ps => ps.filter(p => p.kind !== "battery")); setWork(w => w.filter(x => x !== "Instalar batería")); } }}>
+          <option value="">Elija…</option>{deviceTypeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
         <label className="text-sm font-medium">Marca<input className={inputClass} name="brand" value={f.brand} onChange={e => set("brand")(e.target.value)} /></label>
         <label className="text-sm font-medium">Modelo<input className={inputClass} name="model" value={f.model} onChange={e => set("model")(e.target.value)} /></label>
         <label className="text-sm font-medium">Serial (opcional)<input className={inputClass} name="serial" value={f.serial} onChange={e => set("serial")(e.target.value)} onBlur={e => void checkSerial(e.target.value)} /></label>
@@ -192,7 +200,7 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
           <label className="mt-1 flex items-center gap-2 font-normal"><input type="checkbox" checked={costPending} onChange={e => setCostPending(e.target.checked)} />Costo pendiente (aún no se conoce)</label></div>
         <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2"><input type="checkbox" checked={physical} disabled={physical} onChange={() => void markPhysical()} />Ya pegué esta etiqueta en el equipo{physical && <span className="font-normal text-slate-600"> · no se libera sola; solo el administrador puede anularla</span>}</label>
         <label className="text-sm font-medium">STU de unidad ya recibida en Compras (opcional)<input className={inputClass} name="existing" value={f.existing} onChange={e => set("existing")(e.target.value)} /></label>
-        <label className="text-sm font-medium">Estado físico<select name="physical" className={inputClass} value={f.physical} onChange={e => set("physical")(e.target.value)}><option value="unknown">Pendiente de revisar</option><option value="perfect">Perfecto</option><option value="good">Bueno</option><option value="fair">Regular</option><option value="bad">Malo</option></select></label>
+        <label className="text-sm font-medium">Estado físico<select name="physical" required className={inputClass} value={f.physical} onChange={e => set("physical")(e.target.value)}><option value="">Elija…</option>{physicalOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
         <label className="text-sm font-medium">Clasificación general<select name="condition" className={inputClass} value={f.condition} onChange={e => set("condition")(e.target.value)}><option value="good">Bueno</option><option value="fair">Regular</option><option value="bad">Malo (luego se decide su destino)</option></select></label>
         {three("needsSkin", "¿Necesita skin?", f.needsSkin, set("needsSkin"))}
       </div></section>
@@ -205,8 +213,8 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
         <label className="text-sm font-medium">Estado de pantalla<select name="screenStatus" value={f.screenStatus} onChange={e => set("screenStatus")(e.target.value)} className={inputClass}><option value="unchecked">Pendiente de comprobar</option><option value="ok">Buen estado</option><option value="fault">Presenta falla</option></select></label>
         {three("video", "Da video", f.video, set("video"))}
         <label className="text-sm font-medium">Cargador recibido<select name="charger" value={f.charger} onChange={e => charger(e.target.value)} className={inputClass}><option value="unchecked">Pendiente de comprobar</option><option value="yes">Sí</option><option value="no">No</option><option value="not_applicable">No aplica</option></select></label>
-        {f.screenType !== "external" &&         <label className="text-sm font-medium">Pantalla (pulgadas)<Pick name="inches" label="Pantalla (pulgadas)" className={inputClass} value={inches} options={screenInchOptions} empty="Sin comprobar" show={o => `${o}"`} onPick={v => setInches(v ? Number(v) : null)} /></label>}
-        <label className="text-sm font-medium">Tipo de pantalla<select name="screenType" className={inputClass} value={f.screenType} onChange={e => { set("screenType")(e.target.value); if (e.target.value === "external") setInches(null); }}><option value="unknown">Sin comprobar</option>{screenTypeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}{f.screenType === "special" && <option value="special">Especial</option>}</select></label>
+        {!desktop && f.screenType !== "external" && <label className="text-sm font-medium">Pantalla (pulgadas)<Pick name="inches" label="Pantalla (pulgadas)" className={inputClass} value={inches} options={screenInchOptions} empty="Sin comprobar" show={o => `${o}"`} onPick={v => setInches(v ? Number(v) : null)} /></label>}
+        {!desktop && <label className="text-sm font-medium">Tipo de pantalla<select name="screenType" className={inputClass} value={f.screenType} onChange={e => { set("screenType")(e.target.value); if (e.target.value === "external") setInches(null); }}><option value="unknown">Sin comprobar</option>{screenTypeOptions.filter(o => o.value !== "external").map(o => <option key={o.value} value={o.value}>{o.label}</option>)}{f.screenType === "special" && <option value="special">Especial</option>}</select></label>}
         <label className="text-sm font-medium sm:col-span-2">Fallas visibles o conocidas<textarea name="faults" rows={2} maxLength={2000} value={f.faults} onChange={e => set("faults")(e.target.value)} className={inputClass} placeholder="Ej.: golpe en la esquina, tecla suelta" /></label>
         <label className="text-sm font-medium sm:col-span-2">Observaciones de pantalla<input name="screenNotes" value={f.screenNotes} onChange={e => set("screenNotes")(e.target.value)} className={inputClass} /></label>
         <div className="text-sm font-medium sm:col-span-2">Trabajos pendientes<div className="mt-1 flex flex-wrap gap-2">{pendingWorkPresets.map(w => <button type="button" key={w} aria-pressed={work.includes(w)} onClick={() => toggleWork(w)} className={`rounded-full border px-3 py-1 font-normal ${work.includes(w) ? "border-primary bg-primary text-white" : "border-border bg-white"}`}>{w}</button>)}</div>
@@ -227,9 +235,10 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
       </section>
 
       <section className={sectionClass}><Step n={6} id="bateria" title="Batería" hint="No se piden salud ni ciclos: eso se mide después." />
-        <label className="text-sm font-medium">¿Llegó con batería?<select aria-label="¿Llegó con batería?" value={f.hasBattery} onChange={e => battery(e.target.value)} className={inputClass}><option value="unchecked">Pendiente de comprobar</option><option value="yes">Sí</option><option value="no">No</option></select></label>
+        {desktop ? <p className="text-sm text-slate-600">No aplica: es una torre o equipo de escritorio.</p> : <>
+        <label className="text-sm font-medium">¿Llegó con batería?<select aria-label="¿Llegó con batería?" required value={f.hasBattery} onChange={e => battery(e.target.value)} className={inputClass}><option value="">Elija…</option><option value="yes">Sí</option><option value="no">No</option></select></label>
         <div className="space-y-2">{rows(["battery"])}</div>
-        {f.hasBattery === "no" && <p className="text-sm text-slate-600">Se anotó «Instalar batería» en trabajos pendientes; puede quitarlo en el paso 3.</p>}
+        {f.hasBattery === "no" && <p className="text-sm text-slate-600">Se anotó «Instalar batería» en trabajos pendientes; puede quitarlo en el paso 3.</p>}</>}
       </section>
 
       <section className={sectionClass}><Step n={7} id="otras" title="Accesorios aparte o ajenos al portátil" hint="Lo que llega por separado del equipo o que no es parte de un portátil: cargador, ratón, teclado, pantalla externa (torres y equipos de escritorio), forro… Cada uno recibe su propio código." />
@@ -242,19 +251,19 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
         <label className="text-sm font-medium sm:col-span-2">Observaciones<textarea name="notes" maxLength={4000} rows={2} value={f.notes} onChange={e => set("notes")(e.target.value)} className={inputClass} /></label></div></section>
 
       <section className={sectionClass}><Step n={9} id="comercial" title="Producto comercial (opcional)" hint="Asociar o crear el producto no publica nada ni deja el equipo disponible para venta. También se puede hacer después en la Fase 3." />
-        <ReceptionCommercial value={commercial} onChange={setCommercial} disabled={disabled || draft.state === "blocked"} physical={{ brand: f.brand, model: f.model, cpu: cpu && cpu.status !== "pending" ? cpuLabel(cpu, catalog).replace(" (parcial)", "") : "", ramGb: ram.length ? sum(ram.filter(p => p.action !== "remove")) : noRam ? 0 : null, storage: disks.filter(p => p.action !== "remove").map(p => p.capacityGb ? `${p.technology ?? ""} ${capacityLabel(p.capacityGb)}`.trim() : "").filter(Boolean).join(" + "), screen: inches ? `${inches}"` : "" }} />
+        <ReceptionCommercial value={commercial} onChange={setCommercial} disabled={disabled || draft.state === "blocked"} physical={{ brand: f.brand, model: f.model, cpu: cpu && cpu.status !== "pending" ? cpuLabel(cpu, catalog).replace(" (parcial)", "") : "", ramGb: ram.length ? sum(ram.filter(p => p.action !== "remove")) : noRam ? 0 : null, storage: disks.filter(p => p.action !== "remove").map(p => p.capacityGb ? `${p.technology ?? ""} ${capacityLabel(p.capacityGb)}`.trim() : "").filter(Boolean).join(" + "), screen: inches ? `${inches}"` : "", storageGb: sum(disks.filter(p => p.action !== "remove")), laptop: f.deviceType !== "desktop" }} />
       </section>
 
       <section className={`${sectionClass} bg-white`} aria-labelledby="paso-resumen-titulo"><div id="paso-resumen" className="scroll-mt-24"><h3 id="paso-resumen-titulo" className="font-semibold">10. Resumen antes de confirmar</h3></div>
         <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-          <dt className="text-slate-500">Equipo</dt><dd>{qr} · {[f.brand, f.model].filter(Boolean).join(" ") || "Marca y modelo pendientes"}{f.serial && ` · serial ${f.serial}`}</dd>
+          <dt className="text-slate-500">Equipo</dt><dd>{qr} · {deviceTypeOptions.find(o => o.value === f.deviceType)?.label ?? "Tipo sin elegir"} · {[f.brand, f.model].filter(Boolean).join(" ") || "Marca y modelo pendientes"} · estado {physicalOptions.find(o => o.value === f.physical)?.label.toLowerCase() ?? "sin elegir"}{f.serial && ` · serial ${f.serial}`}</dd>
           <dt className="text-slate-500">Compra</dt><dd>{lotName ?? "Compra individual"} · costo {costPending ? "pendiente" : f.cost ? `$ ${Number(f.cost).toLocaleString("es-CO")}` : "sin escribir"}</dd>
           <dt className="text-slate-500">Procesador</dt><dd>{cpuLabel(cpu, catalog)}</dd>
           <dt className="text-slate-500">Diagnóstico</dt><dd>Prende: {({ yes: "sí", no: "no", unchecked: "pendiente" } as Record<string, string>)[f.powersOn]} · pantalla: {({ ok: "bien", fault: "con falla", unchecked: "pendiente" } as Record<string, string>)[f.screenStatus]}{f.faults && ` · ${f.faults}`}</dd>
           <dt className="text-slate-500">Llegó con</dt><dd>{parts.length ? parts.map(p => partKindNames[p.kind] + (p.capacityGb ? ` ${p.kind === "ram" ? `${p.capacityGb} GB` : capacityLabel(p.capacityGb)}` : "")).join(", ") : "Sin piezas registradas"}{noRam && !ram.length && " · sin RAM"}{noStorage && !disks.length && " · sin disco"}</dd>
           <dt className="text-slate-500">Se conserva</dt><dd>{kept.length ? kept.map(p => partKindNames[p.kind]).join(", ") : "Nada"}</dd>
           <dt className="text-slate-500">Se retira</dt><dd>{removed.length ? removed.map(p => `${partKindNames[p.kind]} → ${placeName(p.locationId)}${p.qrCode ? ` (${p.qrCode})` : ""}`).join("; ") : "Nada"}</dd>
-          <dt className="text-slate-500">Queda con</dt><dd>RAM {ram.length ? gb(sum(ram.filter(p => p.action !== "remove")), "ram") : noRam ? "0 GB" : "sin registrar"} · disco {disks.filter(p => p.action !== "remove").length ? gb(sum(disks.filter(p => p.action !== "remove")), "storage") : disks.length || noStorage ? "ninguno" : "sin registrar"} · batería {f.hasBattery === "yes" ? (parts.some(p => p.kind === "battery" && p.action !== "remove") ? "instalada" : "retirada") : f.hasBattery === "no" ? "no tiene" : "pendiente"}</dd>
+          <dt className="text-slate-500">Queda con</dt><dd>RAM {ram.length ? gb(sum(ram.filter(p => p.action !== "remove")), "ram") : noRam ? "0 GB" : "sin registrar"} · disco {disks.filter(p => p.action !== "remove").length ? gb(sum(disks.filter(p => p.action !== "remove")), "storage") : disks.length || noStorage ? "ninguno" : "sin registrar"} · batería {desktop ? "no aplica" : f.hasBattery === "yes" ? (parts.some(p => p.kind === "battery" && p.action !== "remove") ? "instalada" : "retirada") : f.hasBattery === "no" ? "no tiene" : "pendiente"}</dd>
           <dt className="text-slate-500">Ubicación</dt><dd>{f.location ? placeName(f.location) : <span className="text-red-700">Falta elegir</span>}</dd>
           <dt className="text-slate-500">Pendientes</dt><dd>{allWork.length ? allWork.join(", ") : "Ninguno"}</dd>
           <dt className="text-slate-500">Producto</dt><dd>{commercial.mode === "none" ? "Sin producto comercial asociado" : `${commercial.title} (no se publica)`}</dd>

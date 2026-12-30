@@ -1,5 +1,5 @@
 import {createClient,type SupabaseClient} from '@supabase/supabase-js';
-import {type Page} from '@playwright/test';
+import {type Locator,type Page} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 import {anonKey,serviceKey,baseUrl,testPassword} from '../../scripts/operational/browser-env.mjs';
 export const localAdmin=createClient(baseUrl,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -22,3 +22,13 @@ export async function login(page:Page,operator:{email:string;password:string;cli
  if(operator.client){const again=await operator.client.auth.signInWithPassword({email:operator.email,password:operator.password});if(again.data.session)operator.token=again.data.session.access_token;}
 }
 export async function rpc(client:SupabaseClient,name:string,args:Record<string,unknown>){const r=await client.rpc(name,args);if(r.error)throw new Error(`${name}: ${r.error.message}`);return r.data;}
+
+// Recepción (2026-12-30): tipo de equipo, estado físico y batería son obligatorios. Llena solo los que sigan vacíos.
+export async function completeReception(form:Locator,opts:{deviceType?:'laptop'|'desktop';physical?:string;battery?:'yes'|'no'}={}){
+ const type=form.getByLabel('Tipo de equipo',{exact:true});
+ if(!(await type.inputValue()))await type.selectOption(opts.deviceType??'laptop');
+ const phys=form.locator('select[name="physical"]');
+ if(!(await phys.inputValue()))await phys.selectOption(opts.physical??'good');
+ const bat=form.getByLabel('¿Llegó con batería?');
+ if(await bat.count()&&!(await bat.inputValue()))await bat.selectOption(opts.battery??'no');
+}

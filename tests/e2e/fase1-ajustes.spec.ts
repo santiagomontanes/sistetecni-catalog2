@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { completeReception } from "./helpers";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { PDFDocument } from "pdf-lib";
@@ -80,6 +81,7 @@ test("foto grande se comprime antes de subir y la recepción la conserva en la f
   if (list?.photos?.[0]?.url) { const meta = await sharp(Buffer.from(await (await fetch(list.photos[0].url)).arrayBuffer())).metadata(); expect(Math.max(meta.width!, meta.height!)).toBeLessThanOrEqual(2560); }
   await form.getByLabel("Costo pendiente (aún no se conoce)").check();
   await form.getByLabel(/^Ubicación física/).selectOption(location.id);
+  await completeReception(form);
   await form.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
   await expect(page).toHaveURL(/unit=/, { timeout: 30000 });
   const unit = new URL(page.url()).searchParams.get("unit");
@@ -160,6 +162,7 @@ test("RAM soldada: solo capacidad y observación opcional; queda instalada sin d
   await row.getByLabel("Observación de la RAM soldada").fill("Soldada a la placa");
   await form.getByLabel("Costo pendiente (aún no se conoce)").check();
   await form.getByLabel(/^Ubicación física/).selectOption(location.id);
+  await completeReception(form);
   await form.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
   await expect(page).toHaveURL(/unit=/, { timeout: 30000 });
   const unit = new URL(page.url()).searchParams.get("unit");
@@ -189,6 +192,7 @@ test("marca, referencia y serial se marcan por separado: solo se guarda el dato 
   await row.getByLabel("Capacidad GB", { exact: true }).selectOption("4");
   await form.getByLabel("Costo pendiente (aún no se conoce)").check();
   await form.getByLabel(/^Ubicación física/).selectOption(location.id);
+  await completeReception(form);
   await form.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
   await expect(page).toHaveURL(/unit=/, { timeout: 30000 });
   const unit = new URL(page.url()).searchParams.get("unit");
@@ -210,6 +214,7 @@ test("batería: se elige interna o extraíble (no soldada/integrada) y se puede 
   await expect(row.getByRole("radio", { name: "Retirar" })).toBeEnabled();
   await form.getByLabel("Costo pendiente (aún no se conoce)").check();
   await form.getByLabel(/^Ubicación física/).selectOption(location.id);
+  await completeReception(form);
   await form.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
   await expect(page).toHaveURL(/unit=/, { timeout: 30000 });
   const unit = new URL(page.url()).searchParams.get("unit");
@@ -231,14 +236,69 @@ test("cargador coherente con el diagnóstico, pantalla externa para torres y pas
   await expect(form.locator("div.space-y-2.rounded-lg").filter({ hasText: /^Cargador #/ })).toHaveCount(0);
   await expect(form.getByRole("button", { name: "Agregar cargador", exact: true })).toHaveCount(0);
   await expect(form.getByText(/No se ofrece cargador/)).toBeVisible();
-  // Torre: pantalla externa, sin pulgadas.
-  await form.getByLabel("Tipo de pantalla").selectOption("external");
+  // Torre: se elige el tipo de equipo; no pide pantalla, pulgadas ni batería.
+  await form.getByLabel("Tipo de equipo", { exact: true }).selectOption("desktop");
   await expect(form.getByLabel("Pantalla (pulgadas)", { exact: true })).toHaveCount(0);
+  await expect(form.getByLabel("Tipo de pantalla")).toHaveCount(0);
+  await expect(form.getByText("No aplica: es una torre o equipo de escritorio.")).toBeVisible();
+  await form.getByLabel("Costo pendiente (aún no se conoce)").check();
+  await form.getByLabel(/^Ubicación física/).selectOption(location.id);
+  await completeReception(form);
+  await form.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
+  await expect(page).toHaveURL(/unit=/, { timeout: 30000 });
+  const unit = new URL(page.url()).searchParams.get("unit");
+  const s = (await rest(`workshop_receipts?unit_id=eq.${unit}&select=snapshot`))[0].snapshot;
+  expect([s.deviceType, s.screenType, s.screenInches, s.chargerReceived, s.hasBattery, s.components.length]).toEqual(["desktop", "external", null, "no", "no", 0]);
+});
+
+test("recepción 2026-12-30: estado Nuevo, disco soldado/integrado solo con capacidad, producto con su configuración de venta y hoja de vida en Inventario", async ({ page }) => {
+  const location = await command("location", { code: `AJ-N-${run}`, name: `Nuevos ${run}` });
+  const [qr] = (await command("qr_batch", { count: 1 })).labels.map((l: { code: string }) => l.code);
+  await login(page); await page.goto(`${appUrl}/admin/taller?qr=${qr}`);
+  const form = page.locator("form").filter({ has: page.getByRole("heading", { name: `Recepción · ${qr}` }) });
+  await expect(form).toBeVisible({ timeout: 20000 });
+  await expect(form.locator('select[name="physical"] option')).toHaveText(["Elija…", "Nuevo", "Bueno", "Regular", "Malo"]);
+  await expect(form.getByLabel("Tipo de equipo", { exact: true }).locator("option")).toHaveText(["Elija…", "Portátil", "Torre / escritorio"]);
+  await expect(form.getByLabel("¿Llegó con batería?").locator("option")).toHaveText(["Elija…", "Sí", "No"]);
+  await form.getByLabel("Tipo de equipo", { exact: true }).selectOption("laptop");
+  await form.locator('select[name="physical"]').selectOption("new");
+  await form.getByLabel("¿Llegó con batería?").selectOption("yes");
+  await form.locator('input[name="brand"]').fill("Asus"); await form.locator('input[name="model"]').fill(`Vivobook ${run}`);
+  // Disco soldado / integrado: una sola opción, queda SSD y solo pide la capacidad (con 32 y 64 GB en la lista).
+  await form.getByRole("button", { name: "Agregar disco", exact: true }).click();
+  const disk = form.locator("div.space-y-2.rounded-lg").filter({ hasText: /^Disco #1/ });
+  await expect(disk.getByLabel("Instalación").locator("option")).toHaveText(["Extraíble", "Soldado / integrado", "Sin identificar"]);
+  await disk.getByLabel("Instalación").selectOption("integrated");
+  await expect(disk.getByLabel("Tecnología disco")).toHaveCount(0);
+  await expect(disk.getByLabel("Interfaz disco")).toHaveCount(0);
+  await disk.getByLabel("Capacidad disco").selectOption("64");
+  // Producto nuevo: pide la RAM con la que se ofrece (física + virtual) y el disco con el que se vende.
+  await form.getByLabel("Crear producto nuevo").check();
+  const sale = form.getByRole("group", { name: "Con lo que se va a vender" });
+  await sale.getByLabel("Venta: RAM física GB").fill("8");
+  await sale.getByLabel("Venta: RAM virtual GB").fill("8");
+  await sale.getByLabel("Venta: disco GB").fill("512");
+  await form.getByRole("button", { name: "Crear producto y asociarlo" }).click();
+  await expect(form.getByText(/con su configuración de venta/)).toBeVisible({ timeout: 20000 });
   await form.getByLabel("Costo pendiente (aún no se conoce)").check();
   await form.getByLabel(/^Ubicación física/).selectOption(location.id);
   await form.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
   await expect(page).toHaveURL(/unit=/, { timeout: 30000 });
   const unit = new URL(page.url()).searchParams.get("unit");
   const s = (await rest(`workshop_receipts?unit_id=eq.${unit}&select=snapshot`))[0].snapshot;
-  expect([s.screenType, s.screenInches, s.chargerReceived, s.components.length]).toEqual(["external", null, "no", 0]);
+  expect([s.deviceType, s.physical, s.hasBattery]).toEqual(["laptop", "new", "yes"]);
+  const d = s.components.find((c: { kind: string }) => c.kind === "storage");
+  expect([d.installation, d.technology, d.capacityGb]).toEqual(["integrated", "SSD", 64]);
+  const [u] = await rest(`product_units?id=eq.${unit}&select=product_id,unit_code`);
+  const [cfg] = await rest(`product_target_configs?product_id=eq.${u.product_id}&select=ram_physical_gb,ram_virtual_gb,storage_gb,battery_required`);
+  expect(cfg).toEqual({ ram_physical_gb: 8, ram_virtual_gb: 8, storage_gb: 512, battery_required: true });
+  // La ficha muestra el tipo y la hoja de vida; Inventario también la abre.
+  await expect(page.getByText("Portátil", { exact: true }).first()).toBeVisible();
+  await page.getByText("Hoja de vida: quién lo recibió y todo lo que le ha pasado").click();
+  await expect(page.getByLabel("Hoja de vida").getByText(/Ajustes E2E · .*estado nuevo/)).toBeVisible();
+  await page.goto(`${appUrl}/admin/inventario`);
+  await page.locator("article").filter({ hasText: u.unit_code }).getByRole("button", { name: "Ver hoja de vida" }).click();
+  const dialog = page.getByRole("dialog", { name: `Hoja de vida de ${u.unit_code}` });
+  await expect(dialog.getByText("Recibido por")).toBeVisible();
+  await expect(dialog.getByText(/^Recepción/).first()).toBeVisible();
 });

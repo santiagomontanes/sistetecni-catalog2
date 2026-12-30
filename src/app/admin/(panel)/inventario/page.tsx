@@ -7,6 +7,7 @@ import { listInventory, setProductStockMode, transitionUnit } from "@/app/admin/
 import { formatCOP } from "@/lib/personalizadorUi";
 import type { AdminInventoryUnitDTO } from "@/lib/erpAdmin/types";
 import type { ProductUnitStatus } from "@/types/erp";
+import UnitLifecycle from "@/components/workshop/UnitLifecycle";
 
 const STATUS_LABELS: Record<ProductUnitStatus, string> = {
   received: "Recibido",
@@ -115,6 +116,7 @@ export default function AdminInventarioPage() {
   const [switchingProductId, setSwitchingProductId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [lifeOf, setLifeOf] = useState<AdminInventoryUnitDTO | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -372,6 +374,8 @@ export default function AdminInventarioPage() {
 
               {unit.notes ? <p className="mt-3 text-xs text-muted">{unit.notes}</p> : null}
 
+              <button type="button" onClick={() => setLifeOf(unit)} className="mt-3 w-full rounded-xl border border-primary/40 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/5">Ver hoja de vida</button>
+
               {targets.length > 0 ? (
                 <div className="mt-4 grid gap-2 sm:grid-cols-2">
                   {targets.map((target) => (
@@ -385,6 +389,12 @@ export default function AdminInventarioPage() {
           );
         })}
       </div>
+      {lifeOf && <div role="dialog" aria-modal="true" aria-label={`Hoja de vida de ${lifeOf.unitCode}`} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={() => setLifeOf(null)}>
+        <div className="mt-8 w-full max-w-2xl rounded-2xl bg-white p-5 shadow-xl" onClick={e => e.stopPropagation()}>
+          <div className="mb-3 flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">Hoja de vida · {lifeOf.unitCode}</h2><button type="button" className="rounded-lg border border-border px-3 py-1.5 text-sm" onClick={() => setLifeOf(null)}>Cerrar</button></div>
+          <UnitLifecycle unitId={lifeOf.id} />
+        </div>
+      </div>}
     </div>
   );
 }

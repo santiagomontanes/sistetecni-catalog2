@@ -4,7 +4,7 @@ import Pick from "@/components/workshop/Pick";
 import type { PartKind } from "@/lib/workshop/partKinds";
 import { partKindNames, descriptiveKinds } from "@/lib/workshop/partKinds";
 import { parseQr } from "@/lib/workshop/validation";
-import { capacityLabel, chargerCurrentOptions, chargerVoltageOptions, chargerWattsOptions, installationOptions, partConditionOptions, ramCapacityOptions, ramFormatOptions, ramGenerationOptions, ramSpeedOptions, storageCapacityOptions, storageFormatOptions, storageInterfaceOptions, storageTechnologyOptions } from "@/lib/workshop/presets";
+import { capacityLabel, chargerCurrentOptions, chargerVoltageOptions, chargerWattsOptions, installationOptions, storageInstallationOptions, partConditionOptions, ramCapacityOptions, ramFormatOptions, ramGenerationOptions, ramSpeedOptions, storageCapacityOptions, storageFormatOptions, storageInterfaceOptions, storageTechnologyOptions } from "@/lib/workshop/presets";
 
 export interface Part {
   _k: number; kind: PartKind; notes?: string; capacityGb?: number | null; generation?: "DDR2" | "DDR3" | "DDR3L" | "DDR4" | "DDR5"; formFactor?: string;
@@ -18,6 +18,8 @@ const small = "rounded-lg border border-border bg-white p-2";
 const fixed = (p: Part) => p.installation === "soldered" || p.installation === "integrated";
 // RAM soldada: no se despieza, así que solo se registra su capacidad y, si se quiere, una observación.
 const solderedRam = (p: Part) => p.kind === "ram" && p.installation === "soldered";
+// Disco soldado o integrado: siempre SSD, solo capacidad (como la RAM soldada).
+const fixedDisk = (p: Part) => p.kind === "storage" && (p.installation === "soldered" || p.installation === "integrated");
 const SOLDERED_CLEAR: Partial<Part> = { generation: undefined, speedMhz: undefined, formFactor: undefined, brand: undefined, reference: undefined, serial: undefined, condition: undefined, action: "keep", qrCode: undefined, locationId: undefined };
 
 // Una pieza física. «Conservar» es lo predeterminado: registrarla no la retira. Retirar pide (opcional) la etiqueta impresa y su ubicación.
@@ -38,7 +40,10 @@ export function PartRow({ part, index, locations, onChange, onRemoveRow, onRegis
         <Pick label="Generación RAM" className={small} value={part.generation} options={ramGenerationOptions} empty="DDR desconocida" onPick={v => onChange({ generation: (v || undefined) as Part["generation"] })} />
         <Pick label="Velocidad RAM" className={small} value={part.speedMhz} options={ramSpeedOptions} empty="Velocidad desconocida" show={o => `${o} MHz`} onPick={v => onChange({ speedMhz: v ? Number(v) : null })} />
         <Pick label="Formato" className={small} value={part.formFactor} options={ramFormatOptions} empty="Formato desconocido" onPick={v => onChange({ formFactor: v })} /></>}
-      {part.kind === "storage" && <>
+      {fixedDisk(part) && <>
+        <Pick label="Capacidad disco" className={small} value={part.capacityGb} options={storageCapacityOptions} empty="Capacidad desconocida" show={o => capacityLabel(Number(o))} onPick={v => onChange({ capacityGb: v ? Number(v) : null })} />
+        <span className="text-sm text-slate-600">SSD soldado / integrado</span></>}
+      {part.kind === "storage" && !fixedDisk(part) && <>
         <Pick label="Tecnología disco" className={small} value={part.technology} options={storageTechnologyOptions} empty="Tecnología desconocida" onPick={v => onChange({ technology: (v || undefined) as Part["technology"] })} />
         <Pick label="Capacidad disco" className={small} value={part.capacityGb} options={storageCapacityOptions} empty="Capacidad desconocida" show={o => capacityLabel(Number(o))} onPick={v => onChange({ capacityGb: v ? Number(v) : null })} />
         <Pick label="Interfaz disco" className={small} value={part.interface} options={storageInterfaceOptions} empty="Interfaz desconocida" onPick={v => onChange({ interface: (v || undefined) as Part["interface"] })} />
@@ -54,8 +59,11 @@ export function PartRow({ part, index, locations, onChange, onRemoveRow, onRegis
     <div className="flex flex-wrap items-center gap-2 text-sm">
       {part.kind === "battery" ? <select aria-label="Tipo de batería" className={small} value={part.batteryMount ?? ""} onChange={e => { const v = e.target.value as "" | "internal" | "external"; onChange({ batteryMount: v || undefined, installation: v ? "removable" : "unknown" }); }}>
         <option value="">Tipo sin identificar</option><option value="external">Extraíble</option><option value="internal">Interna</option></select>
-      : <select aria-label="Instalación" className={small} value={part.installation ?? "unknown"} onChange={e => { const installation = e.target.value as Part["installation"]; onChange({ installation, ...(part.kind === "ram" && installation === "soldered" ? SOLDERED_CLEAR : installation === "soldered" || installation === "integrated" ? { action: "keep", qrCode: undefined, locationId: undefined } : {}) }); }}>
-        {installationOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>}
+      : <select aria-label="Instalación" className={small} value={part.installation ?? "unknown"} onChange={e => { const installation = e.target.value as Part["installation"]; onChange({ installation, ...(part.kind === "ram" && installation === "soldered" ? SOLDERED_CLEAR
+          : part.kind === "storage" && installation === "integrated" ? { technology: "SSD", interface: undefined, formFactor: undefined, action: "keep", qrCode: undefined, locationId: undefined }
+          : installation === "soldered" || installation === "integrated" ? { action: "keep", qrCode: undefined, locationId: undefined } : {}) }); }}>
+        {(part.kind === "storage" ? storageInstallationOptions : installationOptions).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+        {part.kind === "storage" && part.installation === "soldered" && <option value="soldered">Soldado / integrado</option>}</select>}
       {solderedRam(part) ? <span className="text-slate-600">Soldada: queda en el equipo; no se retira ni se despieza.</span> : <>
       <select aria-label="Estado de la pieza" className={small} value={part.condition ?? "untested"} onChange={e => onChange({ condition: e.target.value as Part["condition"] })}>
         {partConditionOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>

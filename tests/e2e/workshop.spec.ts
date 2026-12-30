@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { completeReception } from "./helpers";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 // Fixture ESM exclusivamente local, sin credenciales ni entornos remotos.
@@ -94,10 +95,12 @@ test("QR impreso, recepción 2GB, vínculo de dos pestañas, traslado y evidenci
     await receipt.getByRole("button", { name: "Agregar RAM", exact: true }).click();
     await receipt.getByLabel("Capacidad GB", { exact: true }).selectOption("2");
     await receipt.getByLabel("Generación RAM", { exact: true }).selectOption("DDR3");
+    await completeReception(receipt);
     await receipt.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
     await expect(receipt.getByRole("alert")).toContainText("costo de adquisición");
     await expect(page).not.toHaveURL(/unit=/);
     await receipt.getByLabel(/^Costo de adquisición/).fill("150000");
+    await completeReception(receipt);
     await receipt.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
     await expect(page).toHaveURL(/\/admin\/taller\?unit=[a-f0-9-]+$/, { timeout: 30000 });
     const unitId = new URL(page.url()).searchParams.get("unit");
@@ -150,6 +153,7 @@ test("reutiliza STU recibido y registra atributos completos de cargador suelto",
  await page.getByLabel("Código QR",{exact:true}).fill(labels.labels[0].code);await page.getByRole("button",{name:"Abrir QR",exact:true}).click();
  await page.getByLabel("STU de unidad ya recibida en Compras (opcional)",{exact:true}).fill(existing[0].unit_code);
  await page.getByLabel(/^Ubicación física/).selectOption(location.id);
+ await completeReception(page.locator("form").filter({ has: page.getByRole("button", { name: "Registrar y asignar QR", exact: true }) }));
  await page.getByRole("button",{name:"Registrar y asignar QR",exact:true}).click();
  await expect(page).toHaveURL(new RegExp(`unit=${existing[0].unit_id}`));
  await page.getByRole("tab",{name: /Diagnóstico/}).click();
@@ -473,6 +477,7 @@ test("equipos iguales: el siguiente QR copia los datos del anterior y cada pieza
   await one.getByLabel("Capacidad GB", { exact: true }).selectOption("8");
   await one.getByLabel("Generación RAM", { exact: true }).selectOption("DDR4");
   await one.getByLabel("Serial (opcional)").fill(serials[0]);
+  await completeReception(one);
   await one.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/taller\?unit=[a-f0-9-]+$/, { timeout: 30000 });
   await page.goto(`${appUrl}/admin/taller?qr=${second}`);
@@ -488,6 +493,7 @@ test("equipos iguales: el siguiente QR copia los datos del anterior y cada pieza
   // Solo varía la capacidad: se ajusta en la unidad nueva sin tocar lo demás.
   await two.getByLabel("Capacidad GB", { exact: true }).selectOption("16");
   await two.getByLabel("Serial (opcional)").fill(serials[1]);
+  await completeReception(two);
   await two.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/taller\?unit=[a-f0-9-]+$/, { timeout: 30000 });
   const unit = (code: string) => json(`/rest/v1/product_units?unit_code=eq.${code}&select=id,serial_number,acquisition_cost_cop`, "GET", undefined);

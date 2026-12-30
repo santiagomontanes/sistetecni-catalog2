@@ -33,6 +33,8 @@ import { UnitTargetPanel } from "@/components/fase2/TargetConfig";
 import { listKnownModels } from "@/app/admin/fase2/actions";
 import UnitAlerts from "@/components/fase2/UnitAlerts";
 import SwapParts from "@/components/fase2/SwapParts";
+import UnitLifecycle from "@/components/workshop/UnitLifecycle";
+import { deviceTypeLabel } from "@/lib/workshop/presets";
 import Fase2Management, { isFase2Tab, type Fase2Tab } from "@/components/fase2/Fase2Management";
 import { getErpProfile } from "@/supabase/auth";
 import UnitDisposition from "@/components/workshop/UnitDisposition";
@@ -252,7 +254,8 @@ export default function WorkshopPage() {
       }
     }} />}
     {unit && <section className={`space-y-4 ${card}`} key={`${unit.id}:${formEpoch}`}>
-      <div className="space-y-2"><div className="flex flex-wrap items-center gap-2"><h2 className="text-xl font-bold">{unitName(unit)}</h2><button type="button" className={`${button} ml-auto text-sm`} onClick={closeUnit}>Cerrar ficha</button><span className="text-slate-600">{unit.serial_number ?? "Serial desconocido"}</span></div><div className="flex flex-wrap gap-2 text-sm"><span className={`${badge} !bg-primary/10 text-primary`}>{phaseLabels[unit.workshop_phase ?? ""] ?? "Sin fase"}</span><span className={badge}>📍 {locationName(unit.location_id)}</span><span className={badge}>Estado comercial: {unit.status}</span><span className={badge}>Versión {unit.row_version}</span></div><p className="text-sm">RAM actual: {String(unit.spec_overrides.ramGb ?? "Desconocida")} GB</p></div>
+      <div className="space-y-2"><div className="flex flex-wrap items-center gap-2"><h2 className="text-xl font-bold">{unitName(unit)}</h2><button type="button" className={`${button} ml-auto text-sm`} onClick={closeUnit}>Cerrar ficha</button><span className="text-slate-600">{unit.serial_number ?? "Serial desconocido"}</span></div><div className="flex flex-wrap gap-2 text-sm"><span className={`${badge} !bg-primary/10 text-primary`}>{phaseLabels[unit.workshop_phase ?? ""] ?? "Sin fase"}</span>{unit.asset_kind === "computer" && (() => { const snap = (data?.receipts ?? []).at(-1)?.snapshot as Record<string, unknown> | undefined; const t = typeof snap?.deviceType === "string" ? snap.deviceType : snap?.screenType === "external" ? "desktop" : snap ? "laptop" : null; return t ? <span className={badge}>{deviceTypeLabel(t)}</span> : null; })()}<span className={badge}>📍 {locationName(unit.location_id)}</span><span className={badge}>Estado comercial: {unit.status}</span><span className={badge}>Versión {unit.row_version}</span></div><p className="text-sm">RAM actual: {String(unit.spec_overrides.ramGb ?? "Desconocida")} GB</p></div>
+      <LifecycleDetails unitId={unit.id} />
       <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm font-medium">Costos (histórico, residual y despiece)</summary><div className="mt-2"><UnitCostsPanel key={`${unit.id}:${unit.row_version}`} unitId={unit.id} /></div></details>
       <UnitDisposition unit={unit} lotNumber={[...(data?.receipts ?? [])].reverse().map(r => r.snapshot.lotNumber).find((n): n is string => typeof n === "string")} disabled={busy || !data?.enabled} onDecide={async payload => { await command("disposition", versioned(payload)); }} />
       <div hidden={phase !== "1"} className="space-y-4">
@@ -346,4 +349,12 @@ export default function WorkshopPage() {
     </div>
     <section className="space-y-3"><h2 className="text-lg font-semibold">Unidades y componentes del taller <span className="text-sm font-normal text-slate-500">· toca una para abrirla</span></h2><form className="flex gap-2" onSubmit={e => { e.preventDefault(); dirty.current = false; setSearch(String(new FormData(e.currentTarget).get("search"))); setOffset(0); }}><input name="search" placeholder="Buscar STU o serial" className={field} /><button className={button}>Buscar</button></form><div className="grid gap-2 md:grid-cols-2">{data?.units.map(u => <button key={u.id} onClick={() => selectUnit(u.id)} className="flex flex-col gap-1 rounded-xl border border-border bg-white p-3 text-left shadow-sm hover:border-primary hover:bg-surface"><span className="flex items-center justify-between gap-2"><strong>{u.unit_code}</strong><span className={badge}>{u.asset_kind === "computer" ? "Equipo" : partKindNames[u.asset_kind]}</span></span><span className="text-sm text-slate-600">{phaseLabels[u.workshop_phase ?? ""] ?? (u.component_condition === "functional" ? "Funcional" : u.component_condition === "defective" ? "Defectuoso" : "Pendiente de prueba")} · {locationName(u.location_id)}</span></button>)}</div>{data?.units.length === 0 && <p>No hay unidades en esta página.</p>}<div className="flex gap-2"><button disabled={offset === 0} className={button} onClick={() => setOffset(v => Math.max(0, v - 50))}>Anterior</button><button disabled={(data?.units.length ?? 0) < 50} className={button} onClick={() => setOffset(v => v + 50)}>Siguiente</button></div></section>
   </div>;
+}
+
+// Hoja de vida dentro de la ficha: se carga solo al abrirla (no suma consultas al abrir el equipo).
+function LifecycleDetails({ unitId }: { unitId: string }) {
+  const [open, setOpen] = useState(false);
+  return <details className="rounded-xl border border-border p-3" onToggle={e => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+    <summary className="cursor-pointer text-sm font-medium">Hoja de vida: quién lo recibió y todo lo que le ha pasado</summary>
+    {open && <div className="mt-2"><UnitLifecycle unitId={unitId} /></div>}</details>;
 }

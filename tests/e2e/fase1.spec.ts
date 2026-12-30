@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
+import { completeReception } from "./helpers";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
@@ -146,6 +147,7 @@ test("FASE 1 integral: lote heterogéneo, hoja mixta, celular vinculado, piezas,
     await expect(target.getByText(/Configuración final del producto guardada/)).toBeVisible({ timeout: 15000 });
     await expect(target.getByText(/RAM 24 GB \(16 físicas \+ 8 virtuales\) · SSD 512 GB/)).toBeVisible();
     await expect(one.getByText(/Borrador guardado/)).toBeVisible({ timeout: 15000 });
+    await completeReception(one);
     await one.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
     const unit1 = await newUnit(page, new URL(page.url()).searchParams.get("unit"));
     await expect(phone).toHaveURL(new RegExp(`unit=${unit1}`), { timeout: 20000 });
@@ -195,6 +197,7 @@ test("FASE 1 integral: lote heterogéneo, hoja mixta, celular vinculado, piezas,
     await expect(twoAgain.getByRole("note")).toContainText("Diferencias con la ficha del producto", { timeout: 15000 }).catch(() => undefined);
     await twoAgain.getByLabel("Costo pendiente (aún no se conoce)").check();
     const before2 = new URL(page.url()).searchParams.get("unit");
+    await completeReception(twoAgain);
     await twoAgain.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
     const unit2 = await newUnit(page, before2);
     expect(unit2).not.toBe(unit1);
@@ -217,6 +220,7 @@ test("FASE 1 integral: lote heterogéneo, hoja mixta, celular vinculado, piezas,
     await blank.getByLabel(/^Ubicación física/).selectOption(drawer.id);
     await expect(blank.getByText("Sin producto comercial asociado", { exact: true })).toBeVisible();
     const before3 = new URL(page.url()).searchParams.get("unit");
+    await completeReception(blank);
     await blank.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
     const unit3 = await newUnit(page, before3);
     expect([unit1, unit2]).not.toContain(unit3);

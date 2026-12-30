@@ -1,4 +1,5 @@
 "use client";
+import { deviceTypeOptions, physicalLabel, physicalOptions } from "@/lib/workshop/presets";
 import { useState } from "react";
 import type { WorkshopLocation, WorkshopUnit } from "@/lib/workshop/types";
 import { locationChoices } from "@/lib/workshop/locations";
@@ -13,6 +14,7 @@ export default function UnitCorrection({ unit, installed, snapshot, locations, d
   onCorrect: (payload: Record<string, unknown>) => Promise<string | null>;
 }) {
   const text = (k: string) => String(snapshot?.[k] ?? "");
+  const currentType = text("deviceType") || (text("screenType") === "external" ? "desktop" : text("screenType") ? "laptop" : "");
   // Escribir un costo quita sola la marca de «pendiente»; marcar «pendiente» vacía el costo. Siempre se informa el resultado.
   const [cost, setCost] = useState(unit.acquisition_cost_cop == null ? "" : String(unit.acquisition_cost_cop));
   const [pending, setPending] = useState(unit.acquisition_cost_cop === null);
@@ -35,6 +37,8 @@ export default function UnitCorrection({ unit, installed, snapshot, locations, d
           if (val("condition") !== (unit.preliminary_condition ?? "")) payload.condition = val("condition");
           if (val("location") && val("location") !== (unit.location_id ?? "")) payload.locationId = val("location");
           for (const [key, current] of [["brand", text("brand")], ["model", text("model")], ["source", text("source")]] as const) if (val(key) !== current) payload[key] = val(key);
+          if (val("deviceType") && val("deviceType") !== currentType) payload.deviceType = val("deviceType");
+          if (val("physical") && val("physical") !== text("physical")) payload.physical = val("physical");
           if (val("serial") !== (unit.serial_number ?? "")) payload.serial = val("serial");
           const components = installed.flatMap(c => {
             const cap = val(`cap-${c.id}`), gen = val(`gen-${c.id}`);
@@ -59,6 +63,8 @@ export default function UnitCorrection({ unit, installed, snapshot, locations, d
           <label className="text-sm font-medium">Ubicación<select name="location" defaultValue={unit.location_id ?? ""} className={field}>
             <option value="">Sin cambio</option>{locationChoices(locations).map(l => <option key={l.id} value={l.id}>{l.path}</option>)}</select></label>
           <label className="text-sm font-medium">Serial<input name="serial" defaultValue={unit.serial_number ?? ""} className={field} /></label>
+          <label className="text-sm font-medium">Tipo de equipo<select name="deviceType" defaultValue={currentType} className={field}>{!currentType && <option value="">Sin definir</option>}{deviceTypeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
+          <label className="text-sm font-medium">Estado físico<select name="physical" defaultValue={physicalOptions.some(o => o.value === text("physical")) ? text("physical") : ""} className={field}><option value="">{text("physical") ? `${physicalLabel(text("physical"))} (sin cambio)` : "Sin definir"}</option>{physicalOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
           <label className="text-sm font-medium">Marca<input name="brand" defaultValue={text("brand")} className={field} /></label>
           <label className="text-sm font-medium">Modelo<input name="model" defaultValue={text("model")} className={field} /></label>
           <label className="text-sm font-medium sm:col-span-2">Procedencia / lote<input name="source" defaultValue={text("source")} className={field} /></label>

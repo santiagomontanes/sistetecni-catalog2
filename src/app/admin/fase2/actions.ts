@@ -123,6 +123,12 @@ export async function swapCommand(input: { accessToken: unknown; action: string;
 export async function listSwapParts(input: { accessToken: unknown; unitId: string }) {
   try { return rpc<SwapPart[]>(input.accessToken, "inventory.read", "erp_unit_swap_parts", { p_unit: uuid.parse(input.unitId) }); } catch (error) { return failure(error); }
 }
+export type LifecycleEvent = { at: string; source: string; type: string; reason: string | null; by: string | null; station: string | null; detail: Record<string, unknown> | null };
+export type Lifecycle = { unitId: string; code: string; kind: string; status: string; phase: string | null; deviceType: string | null; brand: string | null; model: string | null; serial: string | null;
+  product: string | null; location: string | null; reception: { at: string; by: string | null; station: string | null; physical: string | null } | null; events: LifecycleEvent[] };
+export async function getUnitLifecycle(input: { accessToken: unknown; unitId: string }) {
+  try { return rpc<Lifecycle>(input.accessToken, "inventory.read", "erp_unit_lifecycle", { p_unit: uuid.parse(input.unitId) }); } catch (error) { return failure(error); }
+}
 export async function listTools(input: { accessToken: unknown }) { return rpc<Tool[]>(input.accessToken, "inventory.read", "erp_fase2_tools", {}); }
 export async function getDashboard(input: { accessToken: unknown; filters: Record<string, string> }) {
   try { return rpc<Dashboard>(input.accessToken, "inventory.read", "erp_fase2_dashboard", { p_filters: z.record(z.string().max(80)).parse(input.filters) }); } catch (error) { return failure(error); }

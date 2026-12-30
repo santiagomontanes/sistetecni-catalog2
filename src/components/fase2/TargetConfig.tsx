@@ -12,12 +12,12 @@ import { groupName } from "@/lib/fase2/types";
 const field = "mt-1 block w-full rounded-lg border border-border bg-white px-3 py-2 text-sm";
 const btn = "rounded-lg border border-border bg-white px-3 py-1.5 text-sm font-medium hover:bg-surface disabled:opacity-50";
 const card = "rounded-xl border border-border bg-white p-4 shadow-sm";
-type Draft = { ramPhysicalGb: string; ramVirtualGb: string; storageGb: string; storageType: string; storageInterface: string; batteryRequired: boolean; notes: string };
-const toDraft = (c: Partial<TargetConfig> | null | undefined): Draft => ({ ramPhysicalGb: c?.ramPhysicalGb?.toString() ?? "", ramVirtualGb: c?.ramVirtualGb?.toString() ?? "", storageGb: c?.storageGb?.toString() ?? "",
+export type Draft = { ramPhysicalGb: string; ramVirtualGb: string; storageGb: string; storageType: string; storageInterface: string; batteryRequired: boolean; notes: string };
+export const toDraft = (c: Partial<TargetConfig> | null | undefined): Draft => ({ ramPhysicalGb: c?.ramPhysicalGb?.toString() ?? "", ramVirtualGb: c?.ramVirtualGb?.toString() ?? "", storageGb: c?.storageGb?.toString() ?? "",
   storageType: c?.storageType ?? "SSD", storageInterface: c?.storageInterface ?? "", batteryRequired: Boolean(c?.batteryRequired), notes: c?.notes ?? "" });
 const num = (v: string) => (v.trim() === "" ? null : Number(v));
-const ifaceLabel: Record<string, string> = { "": "Cualquier conexión compatible", SATA: "SATA 2,5 pulgadas", NVMe: "M.2 NVMe", M2_SATA: "M.2 SATA" };
-const diskText = (gb: number | null | undefined) => (gb == null ? "" : gb >= 1000 ? `${gb / 1000} TB` : `${gb} GB`);
+export const ifaceLabel: Record<string, string> = { "": "Cualquier conexión compatible", SATA: "SATA 2,5 pulgadas", NVMe: "M.2 NVMe", M2_SATA: "M.2 SATA" };
+export const diskText = (gb: number | null | undefined) => (gb == null ? "" : gb >= 1000 ? `${gb / 1000} TB` : `${gb} GB`);
 
 // Resumen en una línea: «RAM 16 GB (8 físicas + 8 virtuales)»… La virtual solo aparece en el texto comercial.
 export function targetSummary(c: Partial<TargetConfig> | null | undefined): string {
@@ -29,7 +29,7 @@ export function targetSummary(c: Partial<TargetConfig> | null | undefined): stri
   return parts.join(" · ") || "sin definir";
 }
 
-function Fields({ d, set, label }: { d: Draft; set: (d: Draft) => void; label: string }) {
+export function Fields({ d, set, label }: { d: Draft; set: (d: Draft) => void; label: string }) {
   const digits = (v: string) => v.replace(/\D/g, "").slice(0, 5);
   return <div className="grid gap-2 sm:grid-cols-3">
     <label className="text-sm font-medium">RAM física (GB)<input aria-label={`${label}: RAM física GB`} inputMode="numeric" placeholder="Ej.: 16" className={field} value={d.ramPhysicalGb} onChange={e => set({ ...d, ramPhysicalGb: digits(e.target.value) })} /></label>
@@ -41,9 +41,9 @@ function Fields({ d, set, label }: { d: Draft; set: (d: Draft) => void; label: s
     <p className="text-xs text-slate-600 sm:col-span-3">La RAM virtual se configura en Windows: aparece en el texto comercial pero no cuenta para ranuras ni compras. Deje vacío lo que no se vaya a cambiar.</p>
   </div>;
 }
-const payloadOf = (d: Draft) => ({ ramPhysicalGb: num(d.ramPhysicalGb), ramVirtualGb: num(d.ramVirtualGb), storageGb: num(d.storageGb), storageType: d.storageGb ? (d.storageType as "SSD" | "HDD") : null,
+export const payloadOf = (d: Draft) => ({ ramPhysicalGb: num(d.ramPhysicalGb), ramVirtualGb: num(d.ramVirtualGb), storageGb: num(d.storageGb), storageType: d.storageGb ? (d.storageType as "SSD" | "HDD") : null,
   storageInterface: d.storageGb && d.storageInterface ? (d.storageInterface as "SATA" | "NVMe" | "M2_SATA") : null, batteryRequired: d.batteryRequired });
-const invalid = (d: Draft) => (d.storageGb && Number(d.storageGb) < 16 ? "El disco debe ser de al menos 16 GB." : d.ramPhysicalGb === "0" ? "La RAM física no puede ser 0." : "");
+export const invalid = (d: Draft) => (d.storageGb && Number(d.storageGb) < 16 ? "El disco debe ser de al menos 16 GB." : d.ramPhysicalGb === "0" ? "La RAM física no puede ser 0." : "");
 
 // Recepción y Productos: configuración final del producto comercial.
 export function ProductTargetEditor({ productId }: { productId: string }) {
@@ -63,7 +63,7 @@ export function ProductTargetEditor({ productId }: { productId: string }) {
   // Va dentro del formulario de recepción: Enter no debe confirmar la recepción ni los cambios marcarla como editada.
   return <div className="space-y-2 rounded-lg border border-sky-200 bg-sky-50/50 p-3" role="group" aria-label="Configuración final del producto"
     onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }} onChange={e => e.stopPropagation()}>
-    <p className="text-sm font-semibold">Configuración final con la que se vende este producto <span className="font-normal text-slate-600">· actual: {targetSummary(cfg)}</span></p>
+    <p className="text-sm font-semibold">Con lo que se vende este producto: RAM (física y virtual), disco y batería <span className="font-normal text-slate-600">· actual: {targetSummary(cfg)}</span></p>
     <Fields d={d} set={setD} label="Producto" />
     <input aria-label="Producto: notas de la configuración" placeholder="Notas (opcional)" className={field} value={d.notes} onChange={e => setD({ ...d, notes: e.target.value })} />
     <button type="button" className={btn} disabled={busy} onClick={() => void save()}>Guardar configuración final del producto</button>

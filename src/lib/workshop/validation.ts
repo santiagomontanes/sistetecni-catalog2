@@ -41,7 +41,9 @@ export const cpuSchema = z.discriminatedUnion("status", [
 ]);
 export const receiptSchema = z.object({
   brand: optionalText(100), model: optionalText(150), serial: optionalText(150), source: optionalText(200),
-  physical: z.enum(["perfect", "good", "fair", "bad", "unknown"]),
+  physical: z.enum(["new", "good", "fair", "bad", "perfect", "unknown"]),
+  // Portátil o torre: lo elige quien recibe (antes se deducía de «pantalla externa»).
+  deviceType: z.enum(["laptop", "desktop"]).optional(),
   cpu: cpuSchema.optional(), screenStatus: z.enum(["ok", "fault", "unchecked"]).optional(), faults: optionalText(2000),
   pendingWork: z.array(z.string().trim().min(2).max(200)).max(20).optional(), needsSkin: yesNo.optional(), hasBattery: yesNo.optional(),
   noRam: z.boolean().optional(), noStorage: z.boolean().optional(),
@@ -69,7 +71,7 @@ const schemas = {
   phase: z.object({ ...unitVersion, phase: z.enum(["reception", "diagnosis", "technical", "aesthetic", "final_check", "ready"]), reason: reason.optional() }),
   // Bodega ya no es fase (es una ubicación). El destino del equipo se decide con motivo.
   disposition: z.object({ ...unitVersion, disposition: z.enum(["repair", "parts", "as_is", "scrap"]), reason }),
-  correct_unit: z.object({ ...unitVersion, reason, costCop: money, costPending: z.literal(true).optional(), lotId: z.union([uuid, z.literal("")]).optional(), condition: z.enum(["good", "fair", "bad"]).optional(), locationId: uuid.optional(), serial: z.string().trim().max(120).optional(), brand: optionalText(100), model: optionalText(100), source: optionalText(200),
+  correct_unit: z.object({ ...unitVersion, reason, costCop: money, costPending: z.literal(true).optional(), lotId: z.union([uuid, z.literal("")]).optional(), condition: z.enum(["good", "fair", "bad"]).optional(), locationId: uuid.optional(), serial: z.string().trim().max(120).optional(), brand: optionalText(100), model: optionalText(100), source: optionalText(200), deviceType: z.enum(["laptop", "desktop"]).optional(), physical: z.enum(["new", "good", "fair", "bad"]).optional(),
     components: z.array(z.object({ id: uuid, attributes: z.object({ capacityGb: z.number().positive().max(100000).nullable().optional(), generation: z.enum(["DDR2", "DDR3", "DDR3L", "DDR4", "DDR5"]).nullable().optional(), formFactor: optionalText(50), technology: z.enum(["HDD", "SSD"]).nullable().optional(), interface: z.enum(["SATA", "NVMe", "IDE", "SAS", "unknown"]).optional(), connector: optionalText(80), voltage: z.number().positive().nullable().optional(), current: z.number().positive().nullable().optional(), watts: z.number().positive().nullable().optional() }) })).max(20).optional() }),
   extra_work: z.object({ ...unitVersion, name: z.string().trim().min(3).max(120), amountCop: z.string().regex(/^[1-9]\d{0,14}$/, "Use pesos enteros mayores a 0, sin separadores") }),
   extra_work_reverse: z.object({ ...unitVersion, costEntryId: uuid, reason }),
