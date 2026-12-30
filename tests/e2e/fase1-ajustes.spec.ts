@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { completeReception } from "./helpers";
+import { completeReception, setBrand, setModel } from "./helpers";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { PDFDocument } from "pdf-lib";
@@ -70,7 +70,7 @@ test("foto grande se comprime antes de subir y la recepción la conserva en la f
   await login(page); await page.goto(`${appUrl}/admin/taller?qr=${qr}`);
   const form = page.locator("form").filter({ has: page.getByRole("heading", { name: `Recepción · ${qr}` }) });
   await expect(form).toBeVisible({ timeout: 20000 });
-  await form.getByLabel("Marca", { exact: true }).fill("Foto grande");
+  await setBrand(form, "Foto grande");
   await expect(form.getByText(/Borrador guardado/)).toBeVisible({ timeout: 15000 });
   await form.getByRole("button", { name: /Agregar fotografías \(opcional\)/ }).click();
   await form.getByLabel(/Tomar foto o elegir archivo/).setInputFiles({ name: "grande.png", mimeType: "image/png", buffer: big });
@@ -263,7 +263,7 @@ test("recepción 2026-12-30: estado Nuevo, disco soldado/integrado solo con capa
   await form.getByLabel("Tipo de equipo", { exact: true }).selectOption("laptop");
   await form.locator('select[name="physical"]').selectOption("new");
   await form.getByLabel("¿Llegó con batería?").selectOption("yes");
-  await form.locator('input[name="brand"]').fill("Asus"); await form.locator('input[name="model"]').fill(`Vivobook ${run}`);
+  await setBrand(form, "Asus"); await setModel(form, `Vivobook ${run}`);
   // Disco soldado / integrado: una sola opción, queda SSD y solo pide la capacidad (con 32 y 64 GB en la lista).
   await form.getByRole("button", { name: "Agregar disco", exact: true }).click();
   const disk = form.locator("div.space-y-2.rounded-lg").filter({ hasText: /^Disco #1/ });
@@ -301,4 +301,51 @@ test("recepción 2026-12-30: estado Nuevo, disco soldado/integrado solo con capa
   const dialog = page.getByRole("dialog", { name: `Hoja de vida de ${u.unit_code}` });
   await expect(dialog.getByText("Recibido por")).toBeVisible();
   await expect(dialog.getByText(/^Recepción/).first()).toBeVisible();
+});
+
+test("marcas y modelos: el administrador agrega a la lista desde la recepción y el siguiente equipo de ese modelo se autorrellena", async ({ page }) => {
+  const location = await command("location", { code: `AJ-K-${run}`, name: `Catálogo ${run}` });
+  const [qr1, qr2] = (await command("qr_batch", { count: 2 })).labels.map((l: { code: string }) => l.code);
+  await login(page); await page.goto(`${appUrl}/admin/taller?qr=${qr1}`);
+  const one = page.locator("form").filter({ has: page.getByRole("heading", { name: `Recepción · ${qr1}` }) });
+  await expect(one).toBeVisible({ timeout: 20000 });
+  // Marca nueva → casilla «Añadir a la lista de marcas».
+  await one.getByLabel("Marca", { exact: true }).selectOption("__otra__");
+  await one.getByLabel("Marca nueva", { exact: true }).fill(`Marca ${run}`);
+  await one.getByLabel("Añadir a la lista de marcas").click();
+  await expect(one.getByText(`«Marca ${run}» se agregó a la lista de marcas.`)).toBeVisible();
+  await expect(one.getByLabel("Marca", { exact: true })).toHaveValue(`Marca ${run}`);
+  // Modelo nuevo con su tipo y pantalla → «Añadir a la lista de modelos».
+  await one.getByLabel("Tipo de equipo", { exact: true }).selectOption("laptop");
+  await one.getByLabel("Pantalla (pulgadas)", { exact: true }).selectOption("14");
+  await one.getByLabel("Tipo de pantalla").selectOption("slim");
+  await setModel(one, `Air ${run}`);
+  await one.getByLabel(/Añadir a la lista de modelos/).click();
+  await expect(one.getByText(`«Air ${run}» se agregó a la lista de modelos de Marca ${run}.`)).toBeVisible();
+  await completeReception(one);
+  await one.getByLabel("Costo pendiente (aún no se conoce)").check();
+  await one.getByLabel(/^Ubicación física/).selectOption(location.id);
+  await one.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
+  await expect(page).toHaveURL(/unit=/, { timeout: 30000 });
+  // Siguiente equipo del mismo modelo: se ofrece rellenar tipo y pantalla (no procesador, RAM, disco ni estado).
+  await page.goto(`${appUrl}/admin/taller?qr=${qr2}`);
+  const two = page.locator("form").filter({ has: page.getByRole("heading", { name: `Recepción · ${qr2}` }) });
+  await expect(two).toBeVisible({ timeout: 20000 });
+  const prefill = page.getByRole("switch"); if (await prefill.count() && await prefill.isChecked()) { await prefill.uncheck(); }
+  await expect(two.getByLabel("Tipo de equipo", { exact: true })).toHaveValue("", { timeout: 15000 });
+  await two.getByLabel("Marca", { exact: true }).selectOption(`Marca ${run}`);
+  await two.getByLabel("Modelo", { exact: true }).selectOption(`Air ${run}`);
+  await expect(two.getByText(/Este modelo ya está registrado: Portátil · 14" · LED Slim/)).toBeVisible();
+  await two.getByRole("button", { name: "Rellenar", exact: true }).click();
+  await expect(two.getByLabel("Tipo de equipo", { exact: true })).toHaveValue("laptop");
+  await expect(two.getByLabel("Pantalla (pulgadas)", { exact: true })).toHaveValue("14");
+  await expect(two.getByLabel("Tipo de pantalla")).toHaveValue("slim");
+  await expect(two.locator('select[name="physical"]')).toHaveValue("");
+  // En Ajustes, el administrador ve la marca con su modelo.
+  await page.goto(`${appUrl}/admin/taller?paso=2&vista=ajustes`);
+  const adminList = page.getByRole("region", { name: "Marcas y modelos" });
+  await expect(adminList).toBeVisible({ timeout: 20000 });
+  await adminList.getByLabel("Buscar marca o modelo").fill(`Marca ${run}`);
+  await adminList.getByRole("button", { name: `Marca ${run}`, exact: true }).click();
+  await expect(adminList.getByLabel(`Nombre del modelo Air ${run}`)).toHaveValue(`Air ${run}`);
 });

@@ -5,6 +5,20 @@ El Taller tiene 5 pasos: **1 · Recepción**, **2 · Diagnóstico**, **3 · Repa
 - Si necesita arreglo, va al paso 3.
 - Si solo falta un repuesto de quitar y poner (batería, pantalla, teclado), puede seguir configurando en el paso 4 mientras llega.
 
+## 00. Recepción: datos que cambiaron (2026-12-30)
+- **Tipo de equipo:** Portátil o Torre / escritorio (obligatorio). En una torre no se piden pantalla, pulgadas ni batería.
+- **Marca y modelo:** se eligen del menú. Si no están, elija «Otra/Otro» y escríbalos.
+  - Solo el administrador ve la casilla **«Añadir a la lista»**.
+  - Lo que se escriba fuera de la lista le aparece al administrador en Taller → Diagnóstico → Ajustes → «Marcas y modelos», para agregarlo o corregirlo.
+- **Modelo ya registrado:** al elegirlo aparece **«¿Rellenar esos datos?»**.
+  - Rellena el tipo de equipo y la pantalla.
+  - El procesador, la RAM, el disco y el estado de esa máquina se llenan siempre a mano.
+- **Estado físico:** Nuevo, Bueno, Regular o Malo (obligatorio).
+- **Batería:** Sí o No (obligatorio en portátiles).
+- **Disco soldado o integrado:** es una sola opción. Queda como SSD y solo pide la capacidad (incluye 32 y 64 GB).
+- **Producto nuevo:** al crearlo se escriben la **RAM con la que se ofrece** (física + virtual) y el **disco con el que se vende**. Con eso queda su configuración final.
+- **Hoja de vida:** en la ficha del equipo («Hoja de vida») y en Inventario («Ver hoja de vida») está quién lo recibió, cuándo, desde qué estación y todo lo que le ha pasado.
+
 ## 0. Configuración final (desde la recepción)
 - Al asociar o crear el **producto comercial** en la recepción, llene **«Configuración final con la que se vende este producto»**:
   - RAM física;

@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
-import { completeReception } from "./helpers";
+import { brandValue, completeReception, setBrand, setModel } from "./helpers";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
@@ -112,8 +112,8 @@ test("FASE 1 integral: lote heterogéneo, hoja mixta, celular vinculado, piezas,
     await scanFrom(phone, lotLabels[0]);
     const one = form(page, lotLabels[0]);
     await expect(one).toBeVisible({ timeout: 20000 });
-    await one.getByLabel("Marca", { exact: true }).fill("Dell");
-    await one.getByLabel("Modelo", { exact: true }).fill(`Latitude 5490 ${run}`);
+    await setBrand(one, "Dell");
+    await setModel(one, `Latitude 5490 ${run}`);
     await one.getByLabel("Costo pendiente (aún no se conoce)").check();
     await one.getByLabel("Fabricante del procesador").selectOption("Intel");
     await one.getByLabel("Familia del procesador").selectOption("Core i5");
@@ -177,8 +177,8 @@ test("FASE 1 integral: lote heterogéneo, hoja mixta, celular vinculado, piezas,
     await expect(two.getByRole("switch", { name: "Precargar datos del equipo anterior" })).toBeChecked();
     await expect(two.getByLabel("Serial (opcional)")).toHaveValue("");
     await expect(two.getByText(/Retiro ya registrado|Etiqueta de la pieza retirada/)).toHaveCount(0);
-    await two.getByLabel("Marca", { exact: true }).fill("HP");
-    await two.getByLabel("Modelo", { exact: true }).fill(`EliteBook 840 G5 ${run}`);
+    await setBrand(two, "HP");
+    await setModel(two, `EliteBook 840 G5 ${run}`);
     await two.getByLabel("Serial (opcional)").fill(`SN-${run}-2`);
     await expect(two.getByText(/Borrador guardado/)).toBeVisible({ timeout: 15000 });
     await two.getByRole("button", { name: /Agregar fotografías \(opcional\)/ }).click();
@@ -189,7 +189,7 @@ test("FASE 1 integral: lote heterogéneo, hoja mixta, celular vinculado, piezas,
     await page.getByRole("link", { name: lotLabels[1] }).click();
     const twoAgain = form(page, lotLabels[1]);
     await expect(twoAgain.getByText(/Se recuperó su borrador/)).toBeVisible({ timeout: 20000 });
-    await expect(twoAgain.getByLabel("Marca", { exact: true })).toHaveValue("HP");
+    await expect.poll(() => brandValue(twoAgain)).toBe("HP");
     await twoAgain.getByRole("radio", { name: "Asociar producto existente" }).check();
     await twoAgain.getByLabel("Buscar producto comercial").fill(`Dell Latitude 5490 E2E ${run}`);
     await expect(twoAgain.getByLabel("Producto comercial", { exact: true }).locator("option", { hasText: `Dell Latitude 5490 E2E ${run}` })).toHaveCount(1, { timeout: 15000 });
@@ -213,8 +213,8 @@ test("FASE 1 integral: lote heterogéneo, hoja mixta, celular vinculado, piezas,
     await three.getByRole("switch", { name: "Precargar datos del equipo anterior" }).uncheck();
     const blank = form(page, lotLabels[2]);
     await expect(blank.getByLabel("Marca", { exact: true })).toHaveValue("", { timeout: 15000 });
-    await blank.getByLabel("Marca", { exact: true }).fill("Lenovo");
-    await blank.getByLabel("Modelo", { exact: true }).fill(`ThinkPad T480 ${run}`);
+    await setBrand(blank, "Lenovo");
+    await setModel(blank, `ThinkPad T480 ${run}`);
     await blank.getByLabel("Costo de adquisición COP").fill("350000");
     await blank.getByLabel("Prende").selectOption("no");
     await blank.getByLabel(/^Ubicación física/).selectOption(drawer.id);

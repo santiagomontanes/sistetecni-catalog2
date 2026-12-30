@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { completeReception } from "./helpers";
+import { brandValue, completeReception, modelValue, setBrand, setModel } from "./helpers";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 // Fixture ESM exclusivamente local, sin credenciales ni entornos remotos.
@@ -89,8 +89,8 @@ test("QR impreso, recepción 2GB, vínculo de dos pestañas, traslado y evidenci
     await page.getByRole("button", { name: "Abrir QR", exact: true }).click();
     const receipt = page.locator("form").filter({ has: page.getByRole("heading", { name: `Recepción · ${qr}` }) });
     await expect(receipt).toBeVisible();
-    await receipt.getByLabel("Marca", { exact: true }).fill("Marca sintética");
-    await receipt.getByLabel("Modelo", { exact: true }).fill("Recepción E2E");
+    await setBrand(receipt, "Marca sintética");
+    await setModel(receipt, "Recepción E2E");
     await receipt.getByLabel(/^Ubicación física/).selectOption({ label: placeLabel });
     await receipt.getByRole("button", { name: "Agregar RAM", exact: true }).click();
     await receipt.getByLabel("Capacidad GB", { exact: true }).selectOption("2");
@@ -210,7 +210,7 @@ test("el administrador corrige una recepción mal hecha con motivo y queda el hi
   await page.getByText("Corregir datos de la recepción (solo administrador)").click();
   const form = page.locator("form").filter({ has: page.getByRole("button", { name: "Guardar corrección", exact: true }) });
   await form.getByLabel("Costo de adquisición COP").fill("250000");
-  await form.getByLabel("Marca", { exact: true }).fill("MarcaBuena");
+  await setBrand(form, "MarcaBuena");
   await form.getByLabel(/^Motivo de la corrección/).fill("Se digitó mal al recibir");
   await form.getByRole("button", { name: "Guardar corrección", exact: true }).click();
   await expect.poll(async () => (await json("/rest/v1/rpc/erp_workshop_read", "POST", { p_unit_id: received.unitId }, token)).unit.acquisition_cost_cop).toBe(250000);
@@ -469,8 +469,8 @@ test("equipos iguales: el siguiente QR copia los datos del anterior y cada pieza
   const one = form(first);
   await expect(one).toBeVisible({ timeout: 20000 });
   await expect(one.getByRole("status")).toHaveCount(0);
-  await one.getByLabel("Marca", { exact: true }).fill("MarcaLote");
-  await one.getByLabel("Modelo", { exact: true }).fill("ModeloLote");
+  await setBrand(one, "MarcaLote");
+  await setModel(one, "ModeloLote");
   await one.getByLabel(/^Costo de adquisición/).fill("180000");
   await one.getByLabel(/^Ubicación física/).selectOption(location.id);
   await one.getByRole("button", { name: "Agregar RAM", exact: true }).click();
@@ -484,8 +484,8 @@ test("equipos iguales: el siguiente QR copia los datos del anterior y cada pieza
   const two = form(second);
   await expect(two).toBeVisible({ timeout: 20000 });
   await expect(two.getByRole("status")).toContainText(/copiados de STU-\d+/i);
-  await expect(two.getByLabel("Marca", { exact: true })).toHaveValue("MarcaLote");
-  await expect(two.getByLabel("Modelo", { exact: true })).toHaveValue("ModeloLote");
+  await expect.poll(() => brandValue(two)).toBe("MarcaLote");
+  await expect.poll(() => modelValue(two)).toBe("ModeloLote");
   await expect(two.getByLabel(/^Costo de adquisición/)).toHaveValue("180000");
   await expect(two.getByLabel("Serial (opcional)")).toHaveValue("");
   await expect(two.getByLabel("Capacidad GB", { exact: true })).toHaveValue("8");

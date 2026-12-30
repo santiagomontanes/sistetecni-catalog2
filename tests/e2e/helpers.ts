@@ -32,3 +32,23 @@ export async function completeReception(form:Locator,opts:{deviceType?:'laptop'|
  const bat=form.getByLabel('¿Llegó con batería?');
  if(await bat.count()&&!(await bat.inputValue()))await bat.selectOption(opts.battery??'no');
 }
+// Marca y modelo (2026-12-30) son menús: se elige de la lista o «Otra/Otro» y se escribe.
+export async function setBrand(form:Locator,name:string){
+ const sel=form.locator('select[aria-label="Marca"]');
+ if(!(await sel.count())){await form.locator('input[name="brand"]').fill(name);return;}
+ const listed=await sel.locator('option').evaluateAll((os,n)=>os.some(o=>(o as HTMLOptionElement).value===n),name);
+ if(listed){await sel.selectOption(name);return;}
+ await sel.selectOption('__otra__');await form.getByLabel('Marca nueva',{exact:true}).fill(name);
+}
+export async function setModel(form:Locator,name:string){
+ const sel=form.locator('select[aria-label="Modelo"]');
+ if(await sel.count()){
+  const listed=await sel.locator('option').evaluateAll((os,n)=>os.some(o=>(o as HTMLOptionElement).value===n),name);
+  if(listed){await sel.selectOption(name);return;}
+  await sel.selectOption('__otra__');await form.getByLabel('Modelo nuevo',{exact:true}).fill(name);return;
+ }
+ await form.getByLabel('Modelo',{exact:true}).fill(name);
+}
+// Marca/modelo elegidos, vengan del menú o escritos en «Otra/Otro».
+export async function brandValue(form:Locator){const sel=form.locator('select[aria-label="Marca"]');const v=await sel.inputValue();return v==='__otra__'?form.getByLabel('Marca nueva',{exact:true}).inputValue():v;}
+export async function modelValue(form:Locator){const sel=form.locator('select[aria-label="Modelo"]');if(await sel.count()){const v=await sel.inputValue();if(v!=='__otra__')return v;return form.getByLabel('Modelo nuevo',{exact:true}).inputValue();}return form.getByLabel('Modelo',{exact:true}).inputValue();}

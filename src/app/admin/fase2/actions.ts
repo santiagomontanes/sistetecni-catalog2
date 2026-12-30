@@ -68,6 +68,12 @@ const messages: Record<string, string> = {
   fase2_product_missing: "No encontré ese producto comercial.",
   fase2_override_missing: "Este equipo no tiene una personalización activa.",
   fase2_sale_item_missing: "No encontré ese ítem de venta.",
+  catalog_brand_exists: "Esa marca ya está en la lista.",
+  catalog_model_exists: "Ese modelo ya está en la lista de esa marca.",
+  catalog_name_required: "Escriba el nombre.",
+  catalog_brand_missing: "Primero elija o agregue la marca.",
+  catalog_missing: "No encontré esa marca o modelo.",
+  catalog_invalid_request: "Datos no válidos.",
   swap_already_pending: "Esa pieza ya está marcada para cambiar en este equipo.",
   swap_old_location_required: "Indique dónde queda guardada la pieza vieja que sale del equipo.",
   swap_model_required: "Escriba la marca y el modelo del equipo para el que es la pieza.",
@@ -122,6 +128,15 @@ export async function swapCommand(input: { accessToken: unknown; action: string;
 }
 export async function listSwapParts(input: { accessToken: unknown; unitId: string }) {
   try { return rpc<SwapPart[]>(input.accessToken, "inventory.read", "erp_unit_swap_parts", { p_unit: uuid.parse(input.unitId) }); } catch (error) { return failure(error); }
+}
+export type CatalogModel = { id: string; name: string; active: boolean; deviceType: "laptop" | "desktop" | null; screenInches: number | null; screenType: string | null };
+export type CatalogBrand = { id: string; name: string; active: boolean; models: CatalogModel[] };
+export type EquipmentCatalog = { isAdmin: boolean; brands: CatalogBrand[]; unlisted: { brand: string; model: string; units: number }[] | null };
+export async function getEquipmentCatalog(input: { accessToken: unknown }) { return rpc<EquipmentCatalog>(input.accessToken, "inventory.read", "erp_equipment_catalog", {}); }
+const catalogCmd = z.object({ action: z.enum(["brand_add", "brand_update", "model_add", "model_update"]), payload: z.record(z.unknown()), key: uuid });
+export async function equipmentCatalogCommand(input: { accessToken: unknown; action: string; payload: Record<string, unknown>; key: string }) {
+  try { const p = catalogCmd.parse(input); return rpc<{ id: string; name: string; active?: boolean }>(input.accessToken, "users.manage", "erp_equipment_catalog_command", { p_action: p.action, p_payload: p.payload, p_key: p.key }); }
+  catch (error) { return failure(error); }
 }
 export type LifecycleEvent = { at: string; source: string; type: string; reason: string | null; by: string | null; station: string | null; detail: Record<string, unknown> | null };
 export type Lifecycle = { unitId: string; code: string; kind: string; status: string; phase: string | null; deviceType: string | null; brand: string | null; model: string | null; serial: string | null;

@@ -10,6 +10,7 @@ import { modelKeyLabel, portLabels } from "./HardwareProfilePanel";
 import { readWorkshop, commandWorkshop } from "@/app/admin/taller/actions";
 import { getErpProfile } from "@/supabase/auth";
 import PurchaseRequests from "./PurchaseRequests";
+import EquipmentCatalogAdmin from "@/components/workshop/EquipmentCatalogAdmin";
 import { cop, groupName, locationPurposeLabels, specParts, stageLabels, type ComponentItem, type Dashboard, type LocatorItem, type PlanList, type Stage, type Tool } from "@/lib/fase2/types";
 import type { WorkshopLocation } from "@/lib/workshop/types";
 import { locationPath } from "@/lib/workshop/locations";
@@ -270,6 +271,7 @@ function SettingsView({ isAdmin, say, locations }: { isAdmin: boolean; say: (ok:
   if (!isAdmin) return <p className="text-sm text-muted">Solo el administrador configura la FASE 2.</p>;
   const run = async (action: string, payload: Record<string, unknown>, ok: string) => { const r = await callAdminAction(fase2Command, { action, payload, key: crypto.randomUUID() }); say(r.ok, r.ok ? ok : r.message); return r.ok; };
   return <div className="space-y-3">
+    <EquipmentCatalogAdmin />
     <section className={card}><h2 className="font-semibold">Ubicaciones por propósito</h2>
       <p className="text-sm text-muted">Indique qué ubicaciones guardan equipos pendientes de FASE 2, correctivos, Bodega, listos para alistamiento, etc. Una ubicación es un lugar físico, no un estado técnico.</p>
       <ul className="mt-2 space-y-2">{list.filter(l => l.active !== false).map(l => { const cur = (l as { purposes?: string[] | null }).purposes ?? []; return <li key={l.id} className="text-sm">

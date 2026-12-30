@@ -6,6 +6,8 @@ import { callAdminAction } from "@/lib/callAdminAction";
 import { cancelReceptionDraft, findSerialMatches, getReceptionDraft, listCpuCatalog, listOpenLots, markDraftPhysical, saveReceptionDraft, transferReceptionDraft } from "@/app/admin/taller/actions";
 import ReceptionCommercial, { type Commercial } from "./ReceptionCommercial";
 import ReceptionPhotos from "./ReceptionPhotos";
+import BrandModelPicker from "./BrandModelPicker";
+import { getEquipmentCatalog, type EquipmentCatalog } from "@/app/admin/fase2/actions";
 import { locationChoices } from "@/lib/workshop/locations";
 import Pick from "@/components/workshop/Pick";
 import { capacityLabel, deviceTypeOptions, pendingWorkPresets, physicalOptions, screenInchOptions, screenTypeOptions } from "@/lib/workshop/presets";
@@ -49,6 +51,8 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
   const [work, setWork] = useState<string[]>([]); const [otherWork, setOtherWork] = useState("");
   const [costPending, setCostPending] = useState(false); const [costError, setCostError] = useState("");
   const [lots, setLots] = useState<OpenLot[]>([]); const [catalog, setCatalog] = useState<CpuEntry[]>([]);
+  const [equipment, setEquipment] = useState<EquipmentCatalog | null>(null);
+  const loadEquipment = async () => { const r = await callAdminAction(getEquipmentCatalog, {}); if (r.ok) setEquipment(r.data); };
   const [dupes, setDupes] = useState<{ id: string; unit_code: string }[]>([]);
   const [commercial, setCommercial] = useState<Commercial>({ mode: "none" });
   const [physical, setPhysical] = useState(false);
@@ -131,6 +135,7 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
     let live = true;
     void callAdminAction(listOpenLots, {}).then(r => { if (live && r.ok) setLots(r.data); }).catch(() => undefined);
     void callAdminAction(listCpuCatalog, {}).then(r => { if (live && r.ok) setCatalog(r.data); }).catch(() => undefined);
+    void callAdminAction(getEquipmentCatalog, {}).then(r => { if (live && r.ok) setEquipment(r.data); }).catch(() => undefined);
     return () => { live = false; };
   }, []);
   const update = (k: number, c: Partial<Part>) => setParts(v => v.map(p => p._k === k ? { ...p, ...c } : p));
@@ -191,8 +196,10 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
         <label className="text-sm font-medium sm:col-span-2">Lote de compra<select name="lot" className={inputClass} value={f.lot} onChange={e => set("lot")(e.target.value)}><option value="">Compra individual (sin lote)</option>{lots.map(l => <option key={l.id} value={l.id}>{l.lot_number}{l.supplier_name ? ` · ${l.supplier_name}` : ""} · {l.received}/{l.expected} recibidos</option>)}</select><span className="mt-1 block text-xs font-normal text-slate-500">Si la etiqueta se imprimió para un lote, el equipo queda en ese lote aunque no lo elija.</span></label>
         <label className="text-sm font-medium">Tipo de equipo<select name="deviceType" required aria-label="Tipo de equipo" className={inputClass} value={f.deviceType} onChange={e => { const v = e.target.value; setF(x => ({ ...x, deviceType: v, screenType: v === "desktop" ? "external" : x.screenType === "external" ? "unknown" : x.screenType })); if (v === "desktop") { setInches(null); setParts(ps => ps.filter(p => p.kind !== "battery")); setWork(w => w.filter(x => x !== "Instalar batería")); } }}>
           <option value="">Elija…</option>{deviceTypeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
-        <label className="text-sm font-medium">Marca<input className={inputClass} name="brand" value={f.brand} onChange={e => set("brand")(e.target.value)} /></label>
-        <label className="text-sm font-medium">Modelo<input className={inputClass} name="model" value={f.model} onChange={e => set("model")(e.target.value)} /></label>
+        <BrandModelPicker catalog={equipment} brand={f.brand} model={f.model} inputClass={inputClass} onBrand={set("brand")} onModel={set("model")} onCatalogChanged={loadEquipment}
+          current={{ deviceType: f.deviceType, screenInches: inches, screenType: f.screenType }}
+          onFill={t => { setF(x => ({ ...x, deviceType: t.deviceType ?? x.deviceType, screenType: t.deviceType === "desktop" ? "external" : t.screenType ?? x.screenType }));
+            if (t.deviceType === "desktop") { setInches(null); setParts(ps => ps.filter(p => p.kind !== "battery")); setWork(w => w.filter(x => x !== "Instalar batería")); } else if (t.screenInches) setInches(Number(t.screenInches)); }} />
         <label className="text-sm font-medium">Serial (opcional)<input className={inputClass} name="serial" value={f.serial} onChange={e => set("serial")(e.target.value)} onBlur={e => void checkSerial(e.target.value)} /></label>
         <label className="text-sm font-medium">Procedencia (opcional)<input className={inputClass} name="source" value={f.source} onChange={e => set("source")(e.target.value)} /></label>
         {dupes.length > 0 && <p role="alert" className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900 sm:col-span-2">Ese serial ya existe en {dupes.map((d, i) => <span key={d.id}>{i ? ", " : ""}<Link className="font-semibold underline" href={`/admin/taller?unit=${d.id}`} target="_blank">{d.unit_code}</Link></span>)}. Revise si es el mismo equipo antes de seguir.</p>}
@@ -213,7 +220,7 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
         <label className="text-sm font-medium">Estado de pantalla<select name="screenStatus" value={f.screenStatus} onChange={e => set("screenStatus")(e.target.value)} className={inputClass}><option value="unchecked">Pendiente de comprobar</option><option value="ok">Buen estado</option><option value="fault">Presenta falla</option></select></label>
         {three("video", "Da video", f.video, set("video"))}
         <label className="text-sm font-medium">Cargador recibido<select name="charger" value={f.charger} onChange={e => charger(e.target.value)} className={inputClass}><option value="unchecked">Pendiente de comprobar</option><option value="yes">Sí</option><option value="no">No</option><option value="not_applicable">No aplica</option></select></label>
-        {!desktop && f.screenType !== "external" && <label className="text-sm font-medium">Pantalla (pulgadas)<Pick name="inches" label="Pantalla (pulgadas)" className={inputClass} value={inches} options={screenInchOptions} empty="Sin comprobar" show={o => `${o}"`} onPick={v => setInches(v ? Number(v) : null)} /></label>}
+        {!desktop && f.screenType !== "external" && <label className="text-sm font-medium">Pantalla (pulgadas)<Pick key={`in-${inches ?? ""}`} name="inches" label="Pantalla (pulgadas)" className={inputClass} value={inches} options={screenInchOptions} empty="Sin comprobar" show={o => `${o}"`} onPick={v => setInches(v ? Number(v) : null)} /></label>}
         {!desktop && <label className="text-sm font-medium">Tipo de pantalla<select name="screenType" className={inputClass} value={f.screenType} onChange={e => { set("screenType")(e.target.value); if (e.target.value === "external") setInches(null); }}><option value="unknown">Sin comprobar</option>{screenTypeOptions.filter(o => o.value !== "external").map(o => <option key={o.value} value={o.value}>{o.label}</option>)}{f.screenType === "special" && <option value="special">Especial</option>}</select></label>}
         <label className="text-sm font-medium sm:col-span-2">Fallas visibles o conocidas<textarea name="faults" rows={2} maxLength={2000} value={f.faults} onChange={e => set("faults")(e.target.value)} className={inputClass} placeholder="Ej.: golpe en la esquina, tecla suelta" /></label>
         <label className="text-sm font-medium sm:col-span-2">Observaciones de pantalla<input name="screenNotes" value={f.screenNotes} onChange={e => set("screenNotes")(e.target.value)} className={inputClass} /></label>
