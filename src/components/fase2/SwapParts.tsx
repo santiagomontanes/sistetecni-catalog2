@@ -12,7 +12,7 @@ const btn = "rounded-lg border border-border bg-white px-3 py-1.5 text-sm font-m
 const when = (d: string) => new Date(d).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" });
 
 // «pending» (de las alertas ya leídas) evita una consulta más al abrir la ficha; el historial se pide solo al abrirlo.
-export default function SwapParts({ unitId, defaultModel, onChanged, refresh, pending: given }: { unitId: string; defaultModel?: string; onChanged?: () => void; refresh?: unknown; pending?: SwapPart[] }) {
+export default function SwapParts({ unitId, defaultModel, onChanged, refresh, pending: given, places = [] }: { unitId: string; defaultModel?: string; onChanged?: () => void; refresh?: unknown; pending?: SwapPart[]; places?: { id: string; label: string }[] }) {
   const [items, setItems] = useState<SwapPart[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
@@ -36,11 +36,12 @@ export default function SwapParts({ unitId, defaultModel, onChanged, refresh, pe
     {msg && <p role={msg.tone === "error" ? "alert" : "status"} className={`mt-2 rounded-lg px-3 py-2 text-sm ${msg.tone === "error" ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800"}`}>{msg.text}</p>}
 
     <ul className="mt-3 space-y-3">{pending.map(s => <li key={s.id} className="rounded-lg border border-amber-300 bg-amber-50/50 p-3 text-sm">
-      <p><strong>{swapKindLabels[s.kind]}</strong> para {s.forModel} · pendiente{s.source === "configuration" ? " (lo pide la configuración final)" : ""}</p>
+      <p><strong>{swapKindLabels[s.kind]}</strong> para {s.forModel} · pendiente{s.source === "configuration" ? " (lo pide la configuración final)" : s.source === "reception_review" ? " (anotada en «Verificar las piezas de la recepción»)" : ""}</p>
       <p className="text-xs text-muted">{s.by ?? ""}{s.station ? ` (${s.station})` : ""} · {when(s.createdAt)}{s.note ? ` · ${s.note}` : ""}</p>
       <form className="mt-2 flex flex-wrap gap-2" onSubmit={async e => { e.preventDefault(); const form = e.currentTarget; const fd = new FormData(form);
-        if (await run("swap_install", { swapId: s.id, componentCode: String(fd.get("code") ?? "").trim(), reason: fd.get("reason") || undefined }, `${swapKindLabels[s.kind]} instalada en el equipo.`)) form.reset(); }}>
+        if (await run("swap_install", { swapId: s.id, componentCode: String(fd.get("code") ?? "").trim(), reason: fd.get("reason") || undefined, oldLocationId: fd.get("oldLocation") || undefined }, `${swapKindLabels[s.kind]} instalada en el equipo.`)) form.reset(); }}>
         <input name="code" required aria-label={`Código de la ${swapKindLabels[s.kind].toLowerCase()} que llegó`} placeholder={`Escanee la pieza (${s.kind === "battery" ? "STUB" : s.kind === "screen" ? "STUP" : "STUT"}-…)`} className={`${field} w-48`} />
+        {s.replacesCode && <select name="oldLocation" required aria-label={`Dónde queda la pieza vieja ${s.replacesCode}`} className={field} defaultValue=""><option value="">Sale {s.replacesCode}: ¿dónde queda guardada?</option>{places.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}</select>}
         <input name="reason" aria-label="Motivo si la pieza es de otro modelo" placeholder="Motivo (solo si es de otro modelo)" className={`${field} min-w-48 flex-1`} />
         <button className={btn} disabled={busy}>Instalar pieza</button>
         <button type="button" className={btn} disabled={busy} onClick={() => { const reason = window.prompt("¿Por qué ya no se cambia?"); if (reason) void run("swap_cancel", { swapId: s.id, reason }, "Pieza de cambio cancelada."); }}>Ya no se cambia</button>

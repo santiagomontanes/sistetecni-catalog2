@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { requireErpPermission } from "@/lib/erpAuth/auth";
 import type { ErpPermission } from "@/lib/erpAuth/types";
-import { finishBlockLabels, type ComponentItem, type Dashboard, type Fase2Unit, type LocatorItem, type PlanList, type PlanSummary, type SwapPart, type Tool, type UpdatedCost } from "@/lib/fase2/types";
+import { finishBlockLabels, type ComponentItem, type Dashboard, type Fase2Unit, type LocatorItem, type PlanList, type PlanRequest, type PlanSummary, type SwapPart, type Tool, type UpdatedCost } from "@/lib/fase2/types";
 
 export type Fase2Result<T> = { ok: true; data: T } | { ok: false; error: string; message: string };
 
@@ -69,6 +69,7 @@ const messages: Record<string, string> = {
   fase2_override_missing: "Este equipo no tiene una personalización activa.",
   fase2_sale_item_missing: "No encontré ese ítem de venta.",
   swap_already_pending: "Esa pieza ya está marcada para cambiar en este equipo.",
+  swap_old_location_required: "Indique dónde queda guardada la pieza vieja que sale del equipo.",
   swap_model_required: "Escriba la marca y el modelo del equipo para el que es la pieza.",
   swap_missing: "No encontré esa pieza de cambio.",
   swap_not_pending: "Esa pieza de cambio ya se instaló o se canceló.",
@@ -166,8 +167,8 @@ export type NeedsResult = { needs: import("@/lib/fase2/types").Need[]; remove: {
 export type UnitTarget = { unitId: string; productId: string | null; productTitle: string | null; product: TargetConfig | null; override: TargetConfig | null;
   effective: { source: "plan" | "unit" | "product" | null; planName?: string; targetName?: string; reason?: string; ramVirtualGb?: number | null; spec: Record<string, unknown> | null }; result: NeedsResult | null };
 export type AutoNeeds = { units: { unitId: string; code: string; productTitle: string | null; source: "unit" | "product"; reason: string | null; needs: NeedsResult["needs"]; blocked: NeedsResult["blocked"] }[];
-  groups: { groupKey: string; required: number; available: number; pendingPurchase: number; shortageNow: number; shortageProjected: number; compatibilityPending: boolean; unitCost: number | null; costSource: string; capital: number | null }[];
-  withoutTarget: number; capitalRequired: number | null; capitalIncomplete: boolean };
+  groups: { groupKey: string; tech?: string | null; required: number; available: number; pendingPurchase: number; shortageNow: number; shortageProjected: number; compatibilityPending: boolean; unitCost: number | null; costSource: string; capital: number | null }[];
+  withoutTarget: number; capitalRequired: number | null; capitalIncomplete: boolean; requests?: PlanRequest[] };
 export async function getProductTarget(input: { accessToken: unknown; productId: string }) {
   try { return rpc<{ productId: string; title: string | null; config: TargetConfig | null }>(input.accessToken, "inventory.read", "erp_product_target", { p_product: uuid.parse(input.productId) }); } catch (error) { return failure(error); }
 }

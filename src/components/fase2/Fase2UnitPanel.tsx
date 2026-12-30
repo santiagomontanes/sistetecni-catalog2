@@ -193,7 +193,7 @@ export default function Fase2UnitPanel({ unitId, parts, places, isAdmin, onChang
         </div>}
       </div>
 
-      <SwapParts unitId={unitId} refresh={data} pending={data.alerts.swapParts ?? []} onChanged={() => { void load(); onChanged?.(); }} />
+      <SwapParts unitId={unitId} refresh={data} pending={data.alerts.swapParts ?? []} places={places} onChanged={() => { void load(); onChanged?.(); }} />
 
       <FaultsSection unitId={unitId} faults={data.faults} busy={busy} diagnosisId={d?.id} tests={data.tests} draft={faultDraft} clearDraft={() => setFaultDraft(null)}
         onCreate={p => f2("fault_create", { unitId, ...p }, "Avería registrada.")} onAction={(a, p, ok) => f2(a, p, ok)} />

@@ -9,6 +9,7 @@ import { fase2Command, getAutoNeeds, getDashboard, getPlans, listHardwareReferen
 import { modelKeyLabel, portLabels } from "./HardwareProfilePanel";
 import { readWorkshop, commandWorkshop } from "@/app/admin/taller/actions";
 import { getErpProfile } from "@/supabase/auth";
+import PurchaseRequests from "./PurchaseRequests";
 import { cop, groupName, locationPurposeLabels, specParts, stageLabels, type ComponentItem, type Dashboard, type LocatorItem, type PlanList, type Stage, type Tool } from "@/lib/fase2/types";
 import type { WorkshopLocation } from "@/lib/workshop/types";
 import { locationPath } from "@/lib/workshop/locations";
@@ -54,7 +55,7 @@ export default function Fase2Management({ initialTab = "panel", onOpenUnit, onTa
       {msg && <p role={msg.tone === "error" ? "alert" : "status"} className={`rounded-lg px-3 py-2 text-sm ${msg.tone === "error" ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800"}`}>{msg.text}</p>}
       {tab === "panel" && <DashboardView locations={locations} />}
       {tab === "buscar" && <LocatorView locations={locations} />}
-      {tab === "planes" && <PlansView say={say} />}
+      {tab === "planes" && <PlansView say={say} isAdmin={isAdmin} />}
       {tab === "herramientas" && <ToolsView isAdmin={isAdmin} say={say} locations={locations} />}
       {tab === "ajustes" && <SettingsView isAdmin={isAdmin} say={say} locations={locations} />}
     </div></OpenUnit.Provider>
@@ -164,12 +165,12 @@ function LocatorView({ locations }: { locations: WorkshopLocation[] }) {
   </div>;
 }
 
-function PlansView({ say }: { say: (ok: boolean, t: string) => void }) {
+function PlansView({ say, isAdmin }: { say: (ok: boolean, t: string) => void; isAdmin: boolean }) {
   const [list, setList] = useState<PlanList | null>(null);
   const load = useCallback(async () => { const r = await callAdminAction(getPlans, {}); if (r.ok) setList(r.data); }, []);
   useEffect(() => { void load(); }, [load]);
   return <div className="space-y-3">
-    <AutoNeedsView />
+    <AutoNeedsView isAdmin={isAdmin} say={say} />
     <form className={`${card} flex flex-wrap gap-2`} onSubmit={async e => { e.preventDefault(); const fd = new FormData(e.currentTarget);
       const r = await callAdminAction(planCommand, { action: "plan_create", payload: { name: fd.get("name"), lotId: fd.get("lot") || undefined, notes: fd.get("notes") || undefined }, key: crypto.randomUUID() });
       if (!r.ok) return say(false, r.message); window.location.href = `/admin/taller/plan/${String(r.data.id)}`; }}>
@@ -187,10 +188,17 @@ function PlansView({ say }: { say: (ok: boolean, t: string) => void }) {
 
 // Necesidades automáticas: salen de la configuración final del producto de cada equipo (o de su personalización).
 // Los equipos en un plan manual no se cuentan aquí (los cubre su plan).
-function AutoNeedsView() {
+function AutoNeedsView({ isAdmin, say }: { isAdmin: boolean; say: (ok: boolean, t: string) => void }) {
   const [d, setD] = useState<AutoNeeds | null>(null);
   const [err, setErr] = useState("");
-  useEffect(() => { void callAdminAction(getAutoNeeds, {}).then(r => { if (r.ok) setD(r.data); else setErr(r.message); }); }, []);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => { const r = await callAdminAction(getAutoNeeds, {}); if (r.ok) setD(r.data); else setErr(r.message); }, []);
+  useEffect(() => { void load(); }, [load]);
+  const run = async (action: string, payload: Record<string, unknown>, ok: string) => {
+    setBusy(true); const r = await callAdminAction(planCommand, { action, payload, key: crypto.randomUUID() }); setBusy(false);
+    say(r.ok, r.ok ? ok : r.message); if (r.ok) await load(); return r.ok;
+  };
+  const toBuy = (d?.groups ?? []).filter(g => g.shortageProjected > 0);
   const fin = d?.capitalRequired != null;
   return <section className={card} aria-label="Necesidades automáticas">
     <h2 className="font-semibold">Piezas que faltan según la configuración final de cada equipo</h2>
@@ -201,10 +209,14 @@ function AutoNeedsView() {
       {d.withoutTarget > 0 && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{d.withoutTarget} equipo(s) sin configuración final (sin producto, o su producto no la tiene definida): no se cuentan.</p>}
       {d.groups.length === 0 ? <p className="mt-2 text-sm text-muted">{d.units.length ? "Ningún equipo necesita piezas." : "Ningún equipo tiene configuración final todavía."}</p> :
         <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[36rem] text-sm"><thead><tr className="text-left text-muted"><th className="py-1">Pieza</th><th>Se necesitan</th><th>Libres en bodega</th><th>En compras</th><th>Faltan comprar</th>{fin && <th>Costo estimado</th>}</tr></thead>
-          <tbody>{d.groups.map(g => <tr key={g.groupKey} className="border-t border-border"><td className="py-1">{groupName(g.groupKey)}{g.compatibilityPending && <div className="text-xs text-amber-800">Compatibilidad por verificar</div>}</td>
+          <tbody>{d.groups.map(g => <tr key={g.groupKey} className="border-t border-border"><td className="py-1">{groupName(g.groupKey, g.tech)}{g.compatibilityPending && <div className="text-xs text-amber-800">Compatibilidad por verificar</div>}</td>
             <td>{g.required}</td><td>{g.available}</td><td>{g.pendingPurchase}</td><td className={g.shortageProjected > 0 ? "font-semibold text-red-700" : ""}>{g.shortageProjected}</td>
             {fin && <td>{g.capital != null ? cop(g.capital) : g.shortageNow > 0 ? "por cotizar" : "—"}</td>}</tr>)}</tbody></table>
           {fin && <p className="mt-1 text-xs text-muted">Capital estimado para lo que falta: {cop(d.capitalRequired)}{d.capitalIncomplete ? " (incompleto: hay piezas por cotizar)" : ""}.</p>}</div>}
+      {toBuy.length > 0 && <button className={`${btn} mt-2`} disabled={busy} onClick={() => void run("request_create", { notes: "Desde «Piezas que faltan»", lines: toBuy.map(g => ({ groupKey: g.groupKey, quantity: g.shortageProjected, unitCost: g.unitCost ?? undefined, costSource: g.costSource })) },
+        "Solicitud de compra creada en borrador con lo que falta comprar. No es una compra real todavía.")}>Crear solicitud de compra con lo que falta comprar</button>}
+      <div className="mt-3"><h3 className="text-sm font-semibold">Solicitudes de compra desde «Piezas que faltan»</h3>
+        <PurchaseRequests requests={d.requests ?? []} fin={fin} isAdmin={isAdmin} busy={busy} compatibilityPending={toBuy.some(g => g.compatibilityPending)} run={run} onError={t => say(false, t)} /></div>
       {d.units.length > 0 && <details className="mt-2 text-sm"><summary className="cursor-pointer font-medium">Por equipo ({d.units.length})</summary>
         <ul className="mt-1 divide-y divide-border">{d.units.map(u => <li key={u.unitId} className="py-1"><UnitLink id={u.unitId} className="font-medium underline">{u.code}</UnitLink>
           <span className="text-muted"> · {u.productTitle ?? "sin producto"}{u.source === "unit" ? ` · personalizado (${u.reason})` : ""}</span>

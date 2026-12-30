@@ -46,7 +46,7 @@ const messages: Record<string, string> = {
   workshop_lot_missing: "El lote ya no existe. Recargue la página.",
   workshop_phase_retired: "Bodega ya no es una fase: traslade el equipo a la ubicación «Bodega» y elija otra fase.",
   workshop_disposition_invalid: "Elija un destino válido.",
-  workshop_parts_pending: "Hay piezas con cambio pendiente. Instale el repuesto o anule la anotación antes de dejar el equipo disponible.",
+  workshop_parts_pending: "Hay piezas con cambio pendiente (revisión de piezas o piezas de cambio: batería, pantalla, teclado). Instale el repuesto o anule la anotación antes de dejar el equipo disponible, reservarlo o venderlo.",
   workshop_review_note_required: "Escriba la anotación de la pieza (mínimo 3 letras).",
   workshop_review_attributes_invalid: "Indique al menos un dato real de la pieza para corregirla.",
   workshop_replacement_invalid: "Ese repuesto no está libre o no es del mismo tipo que la pieza.",

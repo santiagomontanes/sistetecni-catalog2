@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import AdminProductForm from "@/components/AdminProductForm";
 import AdminProductTable from "@/components/AdminProductTable";
 import AdminProductCompatibility from "@/components/AdminProductCompatibility";
+import { ProductTargetEditor } from "@/components/fase2/TargetConfig";
 import CatalogPdfButton from "@/components/CatalogPdfButton";
 import { deleteProduct, getProductsList, setProductVisibility } from "@/supabase/db";
 import type { Product } from "@/types/product";
@@ -101,6 +102,9 @@ export default function AdminProductosPage() {
       />
 
       {selectedProduct ? <AdminProductCompatibility productId={selectedProduct.id} /> : null}
+
+      {/* Configuración final con la que se vende (la misma de la recepción): de aquí sale el cálculo de piezas que faltan. */}
+      {selectedProduct ? <ProductTargetEditor key={selectedProduct.id} productId={selectedProduct.id} /> : null}
 
       <div className="space-y-3">
         <h2 className="text-lg font-semibold text-text">

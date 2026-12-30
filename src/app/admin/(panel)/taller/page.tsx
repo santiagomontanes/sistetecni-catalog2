@@ -310,10 +310,10 @@ export default function WorkshopPage() {
           )}
           <p className="mt-3 text-sm text-slate-600">Un arreglo sin pieza va en «Arreglo adicional» (paso 2). Si una pieza no estaba anotada, anótela primero en el paso 2 · Diagnóstico. Si solo falta un repuesto de quitar y poner (batería, pantalla, teclado), el equipo puede seguir al paso 4 mientras llega.</p>
         </section>
-        {phase === "R" && <div onChange={e => e.stopPropagation()}><SwapParts unitId={unit.id} onChanged={() => void load()} /></div>}
+        {phase === "R" && <div onChange={e => e.stopPropagation()}><SwapParts unitId={unit.id} onChanged={() => void load()} places={locations.filter(l => l.active !== false).map(l => ({ id: l.id, label: locationPath(locations, l.id) || l.name }))} /></div>}
       </div>}
       {unit.asset_kind === "computer" && <div hidden={phase !== "3"} className="space-y-4">
-        {phase === "3" && <div onChange={e => e.stopPropagation()}><SwapParts unitId={unit.id} onChanged={() => void load()} /></div>}
+        {phase === "3" && <div onChange={e => e.stopPropagation()}><SwapParts unitId={unit.id} onChanged={() => void load()} places={locations.filter(l => l.active !== false).map(l => ({ id: l.id, label: locationPath(locations, l.id) || l.name }))} /></div>}
         <div onChange={e => e.stopPropagation()}><UnitFinish unitId={unit.id} unitCode={unit.unit_code} onSaved={() => void load()} /></div>
       </div>}
       <details className={card}><summary className="cursor-pointer font-semibold">Historial de movimientos y cambios</summary>{data?.events.map(e => <div key={e.id} className="border-b py-2"><p>{new Date(e.created_at).toLocaleString("es-CO")} · {e.event_type} · {e.reason}{e.station ? ` · estación ${e.station}` : ""}{e.session_id ? ` · sesión …${e.session_id.slice(-6)}` : ""}</p>{e.event_type === "move" && <p>{locationName(String(e.before_data.location_id))} → {locationName(String(e.after_data.location_id))}</p>}{e.event_type === "component_move" && <button disabled={busy || !data?.enabled} className="text-sm underline" onClick={() => {

@@ -16,7 +16,7 @@ export type Fault = { id: string; unit_id: string; test_code: string | null; cat
 export type Alerts = { openFaults: number; criticalFaults: number; faults: { id: string; description: string; status: FaultStatus; severity: Severity }[]; toolsInstalled: number; ownRemoved: number; swapParts?: SwapPart[] };
 // Pieza de cambio (batería, pantalla, teclado): no detiene el paso 4; su costo entra al instalarla.
 export type SwapKind = "battery" | "screen" | "keyboard";
-export type SwapPart = { id: string; kind: SwapKind; forModel: string; note: string | null; source: "diagnosis" | "configuration"; createdAt: string; by: string | null;
+export type SwapPart = { id: string; kind: SwapKind; forModel: string; note: string | null; source: "diagnosis" | "configuration" | "reception_review"; replacesCode?: string | null; createdAt: string; by: string | null;
   status?: "pending" | "installed" | "cancelled"; resolvedAt?: string | null; resolvedBy?: string | null; resolveNote?: string | null; componentCode?: string | null; cost?: number | null; station?: string | null };
 export const swapKindLabels: Record<SwapKind, string> = { battery: "Batería", screen: "Pantalla", keyboard: "Teclado" };
 // Prueba → pieza de cambio que la cubre (igual que erp_swap_kind_for_test en la base).
@@ -82,8 +82,10 @@ export const finishBlockLabels: Record<string, string> = { diagnosis_not_approve
   open_faults_need_note: "Quedan averías no bloqueantes: escriba una nota que las documente", destination_required: "Elija la ubicación de destino" };
 
 // Nombre legible de un grupo de piezas: "ram|DDR4|SODIMM|8" → "RAM DDR4 SODIMM 8 GB".
-export function groupName(key: string): string {
-  const [kind, tech, form, gb] = key.split("|");
+// Batería, pantalla y teclado: «shown» es el modelo tal como se escribió (la clave va en minúsculas).
+export function groupName(key: string, shown?: string | null): string {
+  const [kind, k2, form, gb] = key.split("|");
+  const tech = ["battery", "screen", "keyboard"].includes(kind) && shown ? shown : k2;
   if (kind === "ram") return `RAM ${tech === "?" ? "(tecnología por verificar)" : tech} ${form} ${gb} GB`;
   if (kind === "storage") return `${tech} ${form === "?" ? "(interfaz por verificar)" : form === "M2_SATA" ? "M.2 SATA" : form} ${Number(gb) >= 1000 ? `${Number(gb) / 1000} TB` : `${gb} GB`}`;
   if (kind === "battery") return `Batería ${tech}`;

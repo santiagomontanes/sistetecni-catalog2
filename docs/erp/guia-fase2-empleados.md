@@ -11,7 +11,8 @@ El Taller tiene 5 pasos: **1 · Recepción**, **2 · Diagnóstico**, **3 · Repa
   - RAM virtual (solo comercial: se configura en Windows y no cuenta para compras);
   - disco y su conexión;
   - si debe tener batería.
-- Con eso, el sistema calcula solo qué piezas le faltan a cada equipo de ese producto. Lo muestra en la ficha del equipo («Configuración final de este equipo») y en **Taller → 2 · Diagnóstico → Planificación y compras** («Piezas que faltan»), con lo que hay libre en bodega y lo que falta comprar.
+- Esta configuración también se puede ver y cambiar en **Productos → Editar** el producto.
+- Con eso, el sistema calcula solo qué piezas le faltan a cada equipo de ese producto. Lo muestra en la ficha del equipo («Configuración final de este equipo») y en **Taller → 2 · Diagnóstico → Planificación y compras** («Piezas que faltan»), con lo que hay libre en bodega y lo que falta comprar. Ahí mismo está el botón **«Crear solicitud de compra con lo que falta comprar»**: crea la solicitud en borrador, se envía a aprobación, el administrador la aprueba y, cuando llegan las piezas, se registran en «Registrar repuesto suelto» y se vinculan con «vincular recibida».
 - **Pedido del cliente:** en la ficha del equipo, «Personalizar para este equipo», escriba lo que pide y el motivo. Solo se cambia RAM, disco y batería; el procesador y la gráfica de un portátil no.
 - Las fotos del producto no se suben en la recepción: van en el paso 5 o en Productos.
 - **Repuestos que llegan:** Taller → «Registrar repuesto suelto». Elija el tipo, ponga la **cantidad**, el costo de cada una y márquelas **Funcional** si ya se probaron. Cada una queda con su propio código (STUM-…, STUD-…, STUB-…). Solo las piezas «Funcional» cuentan como disponibles en «Piezas que faltan».
@@ -59,6 +60,8 @@ Si la pieza solo hay que **quitarla y poner otra**, no la reporte como avería b
 4. Cuando llegue, regístrela en «Registrar repuesto suelto» (con «Para qué equipo» y **Funcional**). Luego, en la ficha del equipo (paso 2, 3, 4 o 5), escanee su código en «Piezas de cambio» y pulse **Instalar pieza**. Su costo pasa al equipo en ese momento, una sola vez, y el equipo **no** vuelve a técnico.
 5. Si la pieza es de otro modelo pero sabe que es compatible, escriba el motivo. Si al final no hace falta cambiarla, use «Ya no se cambia» con el motivo.
 - Si el producto pide batería y el equipo no la tiene, al terminar el paso 4 queda sola como pieza de cambio pendiente.
+- Si marca «cambiar» una batería, pantalla o teclado en **«Verificar las piezas de la recepción»**, también queda como pieza de cambio: es el mismo pendiente. Se puede resolver en **Reparación** o en **«Piezas de cambio»**, y queda resuelto en los dos lados. Al instalar desde «Piezas de cambio», la pieza vieja sale del equipo: indique dónde queda guardada.
+- **Mientras haya una pieza de cambio pendiente, el equipo no se puede dejar disponible, reservar ni vender.** Instálela o, si al final no se cambia, use «Ya no se cambia» con el motivo.
 
 ## 5. Cerrar el diagnóstico
 - **Aprobar diagnóstico**: el equipo debe encender, tener las pruebas obligatorias aprobadas, ninguna avería bloqueante y nada de pruebas puesto.

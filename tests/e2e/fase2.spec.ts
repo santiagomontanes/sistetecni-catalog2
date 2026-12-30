@@ -194,6 +194,30 @@ test("necesidades automáticas en Planificación y compras", async ({ page }) =>
   await expect(auto.getByText("Piezas que faltan según la configuración final de cada equipo")).toBeVisible();
   await expect(auto.getByText(/Calculando/)).toHaveCount(0, { timeout: 20000 });
   await expect(page.getByText("Nuevo plan de configuración")).toBeVisible();
+  // Un equipo con pantalla por cambiar y sin pantallas en bodega → se crea la solicitud de compra desde aquí.
+  const [label] = (await command("qr_batch", { count: 1 })).labels.map((l: { code: string }) => l.code);
+  const unit = (await command("receive", { qrCode: label, locationId: shelf, condition: "good", costCop: "100000", snapshot: { ...snap([]), model: `NEED-${run}` } })).unitId;
+  await rpc("erp_swap_command", { p_action: "swap_add", p_payload: { unitId: unit, kind: "screen" }, p_key: randomUUID() });
+  await page.reload();
+  await expect(auto.getByText(/Calculando/)).toHaveCount(0, { timeout: 20000 });
+  await expect(auto.getByRole("row").filter({ hasText: `Pantalla Lenovo NEED-${run}` })).toBeVisible();
+  await auto.getByRole("button", { name: "Crear solicitud de compra con lo que falta comprar" }).click();
+  await expect(page.getByText(/Solicitud de compra creada en borrador/)).toBeVisible();
+  await expect(auto.getByRole("listitem").filter({ hasText: `Pantalla Lenovo NEED-${run}` }).first()).toBeVisible();
+});
+
+test("Productos: la configuración final del producto se edita también desde Productos", async ({ page }) => {
+  const [product] = await json("/rest/v1/products", "POST", { title: `Producto cfg ${run}`, price: 1000000, erp_stock_enabled: true });
+  await login(page);
+  await page.goto(`${appUrl}/admin/productos`);
+  await page.getByRole("row").filter({ hasText: `Producto cfg ${run}` }).getByRole("button", { name: "Editar" }).click();
+  const editor = page.getByRole("group", { name: "Configuración final del producto" });
+  await expect(editor).toBeVisible();
+  await editor.getByLabel("Producto: RAM física GB").fill("16");
+  await editor.getByRole("button", { name: "Guardar configuración final del producto" }).click();
+  await expect(editor.getByText(/Configuración final del producto guardada/)).toBeVisible();
+  const cfg = await rpc("erp_product_target", { p_product: product.id });
+  expect(cfg.config.ramPhysicalGb).toBe(16);
 });
 
 test("rentabilidad: costo actualizado congelado al vender y utilidad después de costos directos", async ({ page }) => {

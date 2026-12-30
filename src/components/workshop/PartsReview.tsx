@@ -65,7 +65,7 @@ export default function PartsReview({ installed, reviews, disabled, onReview }: 
 
   return <details open className="rounded-xl border border-border bg-white p-4 shadow-sm">
     <summary className="cursor-pointer text-base font-semibold">Verificar las piezas de la recepción <span className="text-sm font-normal text-slate-500">· ¿lo que se anotó al recibir es real?</span></summary>
-    <p className="mt-2 text-sm text-slate-600">Para cada pieza que llegó con el equipo: confirme que coincide, corrija el dato real, o anote que hay que cambiarla. Los cambios se resuelven en la pestaña <strong>Reparación</strong>, donde se asigna el repuesto; mientras haya un cambio pendiente el equipo no se puede dejar disponible.</p>
+    <p className="mt-2 text-sm text-slate-600">Para cada pieza que llegó con el equipo: confirme que coincide, corrija el dato real, o anote que hay que cambiarla. Los cambios se resuelven en la pestaña <strong>Reparación</strong>, donde se asigna el repuesto; mientras haya un cambio pendiente el equipo no se puede dejar disponible. Si es <strong>batería, pantalla o teclado</strong>, queda además como <strong>pieza de cambio</strong>: no detiene el paso 4 y se puede instalar desde «Piezas de cambio» cuando llegue.</p>
     {pendingCount > 0 && <p role="status" className="mt-2 rounded-lg bg-amber-50 p-2 text-sm font-medium text-amber-900">{pendingCount} {pendingCount === 1 ? "pieza con cambio pendiente" : "piezas con cambio pendiente"} (se resuelve en Reparación).</p>}
     {installed.length === 0 && pendingMissing.length === 0 && <p className="mt-3 text-sm">Este equipo no tiene piezas registradas. Si le falta alguna (por ejemplo la batería), agréguela abajo.</p>}
     <ul className="mt-3 space-y-3">
