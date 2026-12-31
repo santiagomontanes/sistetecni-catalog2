@@ -300,3 +300,11 @@ Pruebas físicas F2‑H1 a H6: pendientes. El propietario decidió desplegar ant
   - Vercel publicó `39b0400`;
   - humo: /, /catalog, /admin/login, /admin/taller (y Ajustes), /admin/inventario y /admin/productos → 200.
 - Pruebas: SQL 127/127, migraciones 49/49 y E2E 35/35.
+
+### 7.9 Capacidad obligatoria en RAM y disco soldados/integrados; corrección de STU-000103 (2026-12-31)
+- Caso: en STU-000103 el «4» de la RAM soldada quedó en «Observación»; la RAM del equipo quedó sin identificar y el paso 2 pedía instalar RAM.
+- Corrección de datos (autorizada por el dueño): `correct_unit` con motivo, a nombre del administrador; STUM-0051 queda con 4 GB y STU-000103 con `ramGb` 4. `erp_unit_target` ya no pide piezas. Un intento previo de cambio directo lo bloqueó `workshop_use_command` y se deshizo.
+- Migración `20270102010000_recepcion_capacidad_soldada`: `receive` rechaza RAM o disco soldado/integrado sin capacidad (`workshop_fixed_capacity_required`). La misma regla está en la pantalla y en zod.
+- Respaldo previo: `~/respaldos-fase2/antes-capacidad-soldada-20261231.dump`. Ensayo en una copia restaurada: sin errores; `anon` sigue sin ejecutar el comando.
+- Producción: 94 migraciones registradas; Vercel publicó `e55aa3f`; humo: /, /catalog, /admin/login, /admin/taller, /admin/inventario y /admin/productos → 200.
+- Pruebas: SQL 128/128, migraciones 51/51 y E2E 35/35.
