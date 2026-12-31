@@ -52,6 +52,17 @@ test("Recepción · tipo de equipo, estado físico y hoja de vida", async t => {
       await assert.rejects(ws(T, "correct_unit", { unitId: pc, version: await version(db, pc), reason: "otra vez", physical: "bad" }), /permission/);
     });
 
+    await t.test("RAM o disco soldado/integrado exige la capacidad; la corrección la completa y recalcula la RAM (caso STU-000103)", async () => {
+      const ramS = extra => ({ kind: "ram", installation: "soldered", action: "keep", ...extra });
+      await assert.rejects(receive({ deviceType: "laptop", components: [ramS({ notes: "4" })] }), /workshop_fixed_capacity_required/);
+      await assert.rejects(receive({ deviceType: "laptop", components: [{ kind: "storage", installation: "integrated", technology: "SSD", action: "keep" }] }), /workshop_fixed_capacity_required/);
+      const ok = await receive({ deviceType: "laptop", components: [ramS({ capacityGb: 4 }), { kind: "ram", installation: "removable", action: "keep" }] });
+      assert.equal((await one(db, "select spec_overrides r from product_units where id=$1", [ok])).ramGb, null, "la RAM extraíble sin identificar se permite y deja la RAM por identificar");
+      const removable = await one(db, "select id r from product_units where installed_in_unit_id=$1 and asset_kind='ram' and component_attributes->>'installation'='removable'", [ok]);
+      await ws(a, "correct_unit", { unitId: ok, version: await version(db, ok), reason: "Se revisó el módulo", components: [{ id: removable, attributes: { capacityGb: 4 } }] });
+      assert.equal(Number((await one(db, "select spec_overrides r from product_units where id=$1", [ok])).ramGb), 8);
+    });
+
     await t.test("hoja de vida: quién recibió, desde qué estación y todo lo que le pasó, en orden", async () => {
       const pc = await receive({ deviceType: "desktop", screenType: "external" });
       await ws(a, "move", { unitId: pc, version: await version(db, pc), locationId: other, reason: "A la estación de pruebas" });

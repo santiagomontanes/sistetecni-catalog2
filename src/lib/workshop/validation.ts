@@ -54,7 +54,9 @@ export const receiptSchema = z.object({
   screenType: z.enum(["standard", "slim", "small", "special", "external", "unknown"]), screenNotes: optionalText(500),
   powersOn: z.enum(["yes", "no", "unchecked"]), video: z.enum(["yes", "no", "unchecked"]),
   apparentBattery: optionalText(500), chargerReceived: z.enum(["yes", "no", "unchecked", "not_applicable"]),
-  components: z.array(receptionPartSchema).max(30), notes: optionalText(4000),
+  // RAM o disco soldado/integrado: la capacidad es obligatoria (la observación no la reemplaza).
+  components: z.array(receptionPartSchema).max(30).refine(ps => ps.every(p => !["ram", "storage"].includes(p.kind) || !["soldered", "integrated"].includes(p.installation ?? "") || p.componentId || (p.capacityGb ?? 0) > 0),
+    { message: "Falta la capacidad de la RAM o del disco soldado / integrado." }), notes: optionalText(4000),
 }).strict();
 const unitVersion = { unitId: uuid, version: z.number().int().nonnegative() };
 const reason = z.string().trim().min(3).max(1000);

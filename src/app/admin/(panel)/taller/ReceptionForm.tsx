@@ -169,6 +169,9 @@ export default function ReceptionForm({ qr, locations, disabled, template, onBla
 
   function submit() {
     if (!f.deviceType || !f.physical || (!desktop && !f.hasBattery)) { document.getElementById(!f.deviceType || !f.physical ? "paso-identificacion" : "paso-bateria")?.scrollIntoView(); return; }
+    // RAM o disco soldado/integrado: su único dato es la capacidad y después no se puede revisar sacando la pieza.
+    const noCap = parts.find(p => (p.kind === "ram" || p.kind === "storage") && (p.installation === "soldered" || p.installation === "integrated") && !p.componentId && !p.capacityGb);
+    if (noCap) { setCostError(`Falta la capacidad de ${noCap.kind === "ram" ? "la RAM soldada" : "el disco soldado / integrado"}: elíjala en «Capacidad${noCap.kind === "ram" ? " GB" : " disco"}» (la observación no cuenta).`); document.getElementById(noCap.kind === "ram" ? "paso-ram" : "paso-almacenamiento")?.scrollIntoView(); return; }
     if (!f.existing && !costPending && !/^\d{1,15}$/.test(f.cost)) { setCostError("Escriba el costo de adquisición en pesos enteros o marque «Costo pendiente» (0 solo si fue donación)."); document.getElementById("paso-identificacion")?.scrollIntoView(); return; }
     setCostError("");
     void onReceive({

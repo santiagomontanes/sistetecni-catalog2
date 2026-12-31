@@ -158,11 +158,15 @@ test("RAM soldada: solo capacidad y observación opcional; queda instalada sin d
   for (const hidden of ["Generación RAM", "Velocidad RAM", "Formato", "Estado de la pieza"]) await expect(row.getByLabel(hidden, { exact: true })).toHaveCount(0);
   for (const field of ["Marca", "Referencia", "Serial"]) await expect(row.getByRole("checkbox", { name: `Anotar ${field.toLowerCase()}`, exact: true })).toHaveCount(0);
   await expect(row.getByRole("radio", { name: "Retirar" })).toHaveCount(0);
-  await row.getByLabel("Capacidad GB", { exact: true }).selectOption("8");
+  // Caso STU-000103: la capacidad escrita en la observación no cuenta; sin «Capacidad GB» no se registra.
   await row.getByLabel("Observación de la RAM soldada").fill("Soldada a la placa");
   await form.getByLabel("Costo pendiente (aún no se conoce)").check();
   await form.getByLabel(/^Ubicación física/).selectOption(location.id);
   await completeReception(form);
+  await form.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
+  await expect(form.getByRole("alert")).toContainText("Falta la capacidad de la RAM soldada");
+  await expect(page).not.toHaveURL(/unit=/);
+  await row.getByLabel("Capacidad GB", { exact: true }).selectOption("8");
   await form.getByRole("button", { name: "Registrar y asignar QR", exact: true }).click();
   await expect(page).toHaveURL(/unit=/, { timeout: 30000 });
   const unit = new URL(page.url()).searchParams.get("unit");

@@ -6,6 +6,7 @@ El Taller tiene 5 pasos: **1 · Recepción**, **2 · Diagnóstico**, **3 · Repa
 - Si solo falta un repuesto de quitar y poner (batería, pantalla, teclado), puede seguir configurando en el paso 4 mientras llega.
 
 ## 00. Recepción: datos que cambiaron (2026-12-30)
+- **RAM o disco soldado / integrado (2026-12-31):** la capacidad se elige en «Capacidad GB» / «Capacidad disco» y es obligatoria. Lo escrito en «Observación» no cuenta como capacidad. Si un equipo ya quedó mal, el administrador lo corrige en «Corregir datos de la recepción» → casilla «Capacidad GB» de la pieza, con motivo.
 - **Tipo de equipo:** Portátil o Torre / escritorio (obligatorio). En una torre no se piden pantalla, pulgadas ni batería.
 - **Marca y modelo:** se eligen del menú. Si no están, elija «Otra/Otro» y escríbalos.
   - Solo el administrador ve la casilla **«Añadir a la lista»**.

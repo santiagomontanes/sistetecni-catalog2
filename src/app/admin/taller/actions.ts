@@ -38,6 +38,7 @@ const messages: Record<string, string> = {
   workshop_cpu_family_missing: "Esa familia no existe en el catálogo. Agréguela primero.",
   workshop_cpu_generation_invalid: "Elija una generación válida para esa familia.",
   workshop_cpu_duplicate: "Ese procesador ya está en el catálogo.",
+  workshop_fixed_capacity_required: "Falta la capacidad de la RAM o del disco soldado / integrado: elíjala en «Capacidad» (la observación no cuenta).",
   workshop_part_fixed_cannot_remove: "Una pieza soldada o integrada no se puede retirar en la recepción.",
   workshop_part_installation_invalid: "Indique cómo está montada la pieza.",
   workshop_part_action_invalid: "Indique si la pieza se conserva o se retira.",

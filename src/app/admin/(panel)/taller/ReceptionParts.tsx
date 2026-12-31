@@ -33,15 +33,15 @@ export function PartRow({ part, index, locations, onChange, onRemoveRow, onRegis
     <div className="flex flex-wrap items-center gap-2">
       <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-sm font-semibold text-primary">{partKindNames[part.kind]} #{index + 1}</span>
       {solderedRam(part) && <>
-        <Pick label="Capacidad GB" className={small} value={part.capacityGb} options={ramCapacityOptions} empty="Capacidad desconocida" show={o => `${o} GB`} onPick={v => onChange({ capacityGb: v ? Number(v) : null })} />
-        <input aria-label="Observación de la RAM soldada" className={`w-64 ${small}`} maxLength={500} placeholder="Observación (opcional)" defaultValue={part.notes ?? ""} onChange={e => onChange({ notes: e.target.value })} /></>}
+        <Pick label="Capacidad GB" className={`${small} ${part.capacityGb ? "" : "border-amber-500"}`} value={part.capacityGb} options={ramCapacityOptions} empty="Elija la capacidad (obligatoria)…" show={o => `${o} GB`} onPick={v => onChange({ capacityGb: v ? Number(v) : null })} />
+        <input aria-label="Observación de la RAM soldada" className={`w-64 ${small}`} maxLength={500} placeholder="Observación (opcional; la capacidad va en «Capacidad GB»)" defaultValue={part.notes ?? ""} onChange={e => onChange({ notes: e.target.value })} /></>}
       {part.kind === "ram" && !solderedRam(part) && <>
         <Pick label="Capacidad GB" className={small} value={part.capacityGb} options={ramCapacityOptions} empty="Capacidad desconocida" show={o => `${o} GB`} onPick={v => onChange({ capacityGb: v ? Number(v) : null })} />
         <Pick label="Generación RAM" className={small} value={part.generation} options={ramGenerationOptions} empty="DDR desconocida" onPick={v => onChange({ generation: (v || undefined) as Part["generation"] })} />
         <Pick label="Velocidad RAM" className={small} value={part.speedMhz} options={ramSpeedOptions} empty="Velocidad desconocida" show={o => `${o} MHz`} onPick={v => onChange({ speedMhz: v ? Number(v) : null })} />
         <Pick label="Formato" className={small} value={part.formFactor} options={ramFormatOptions} empty="Formato desconocido" onPick={v => onChange({ formFactor: v })} /></>}
       {fixedDisk(part) && <>
-        <Pick label="Capacidad disco" className={small} value={part.capacityGb} options={storageCapacityOptions} empty="Capacidad desconocida" show={o => capacityLabel(Number(o))} onPick={v => onChange({ capacityGb: v ? Number(v) : null })} />
+        <Pick label="Capacidad disco" className={`${small} ${part.capacityGb ? "" : "border-amber-500"}`} value={part.capacityGb} options={storageCapacityOptions} empty="Elija la capacidad (obligatoria)…" show={o => capacityLabel(Number(o))} onPick={v => onChange({ capacityGb: v ? Number(v) : null })} />
         <span className="text-sm text-slate-600">SSD soldado / integrado</span></>}
       {part.kind === "storage" && !fixedDisk(part) && <>
         <Pick label="Tecnología disco" className={small} value={part.technology} options={storageTechnologyOptions} empty="Tecnología desconocida" onPick={v => onChange({ technology: (v || undefined) as Part["technology"] })} />
